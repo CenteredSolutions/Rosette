@@ -27,13 +27,13 @@
 #include <rmw/rmw.h>
 #include <rmw/topic_endpoint_info_array.h>
 
-#include <cstring>
 #include <new>
 #include <string>
 #include <vector>
 
 #include "rmw_rosette/argument_checks.hpp"
 #include "rmw_rosette/graph_cache.hpp"
+#include "rmw_rosette/guid.hpp"
 #include "rmw_rosette/topic_naming.hpp"
 #include "rmw_rosette/types.hpp"
 
@@ -116,14 +116,13 @@ rmw_qos_profile_t qos_of(const rmw_rosette::TopicEndpoint& endpoint) noexcept {
 /**
  * @brief Fills one rmw row; `false` on allocation failure.
  *
- * The 16-byte GUID is the leading part of the GID, zero-padded to
- * RMW_GID_STORAGE_SIZE as rmw_fastrtps_cpp pads it.
+ * The GID is the one rmw_get_gid_for_publisher() and
+ * rmw_get_gid_for_subscription() report for the same endpoint.
  */
 bool fill_info(const EndpointRow& row, bool is_writer, rcutils_allocator_t* allocator,
                rmw_topic_endpoint_info_t* info) noexcept {
-    uint8_t gid[RMW_GID_STORAGE_SIZE] = {};
-    static_assert(sizeof(gid) >= sizeof(rtps::Guid), "a GID holds a GUID");
-    std::memcpy(gid, &row.endpoint.guid, sizeof(rtps::Guid));
+    rmw_gid_t gid;
+    rmw_rosette::guid_to_rmw_gid(row.endpoint.guid, gid);
 
     const rmw_qos_profile_t qos = qos_of(row.endpoint);
     return rmw_topic_endpoint_info_set_node_name(info, row.node_name.c_str(), allocator)
@@ -136,7 +135,7 @@ bool fill_info(const EndpointRow& row, bool is_writer, rcutils_allocator_t* allo
            && rmw_topic_endpoint_info_set_endpoint_type(
                   info, is_writer ? RMW_ENDPOINT_PUBLISHER : RMW_ENDPOINT_SUBSCRIPTION)
                   == RMW_RET_OK
-           && rmw_topic_endpoint_info_set_gid(info, gid, sizeof(gid)) == RMW_RET_OK
+           && rmw_topic_endpoint_info_set_gid(info, gid.data, sizeof(gid.data)) == RMW_RET_OK
            && rmw_topic_endpoint_info_set_qos_profile(info, &qos) == RMW_RET_OK;
 }
 
@@ -213,7 +212,9 @@ rmw_ret_t answer_info_by_topic(const rmw_node_t* node, rcutils_allocator_t* allo
                 return RMW_RET_OK;
             }
 
-            (void)rmw_topic_endpoint_info_array_fini(out, allocator);
+            // The caller learns of the failure from RMW_RET_BAD_ALLOC either way.
+            const rmw_ret_t released = rmw_topic_endpoint_info_array_fini(out, allocator);
+            (void)released;
         }
 
         rmw_reset_error();
