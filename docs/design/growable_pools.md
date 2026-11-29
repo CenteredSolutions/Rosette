@@ -32,7 +32,8 @@ CPU when it is empty.
 ## Goals
 
 - A table starts with a static block and grows a block at a time to a budget.
-- An entry never moves, so pointers and indices stay valid while it lives.
+- An entry another table refers to never moves, so its handle stays valid
+  while it lives. Every other table stays dense, as the match table is.
 - Firmware builds compile to today's fixed tables: one block, no `malloc`
   linked, no change in RAM or flash.
 - Running out of memory or budget takes the path a full table takes today
@@ -68,31 +69,81 @@ proxy pools already use a `uint16_t` `ProxyIndex`. On a host, raising the
 participant budget past 254 widens the known-peer, origin and list handles to
 16 bits. Firmware, at 8 active and 96 known peers, keeps one octet.
 
-## Allocation
+## Two kinds of table
 
-Each block keeps a live count and a free list threaded through its free slots.
-Allocation takes a slot from the lowest-numbered block that has one. Keeping
-entries packed low lets the high blocks drain, which is the rule the slab
-allocator uses when it prefers partial slabs (Bonwick 1994). Allocations are
-discovery events, a few per second at most, so a scan of the per-block live
-counts (at most `kMaxBlocks`, tens on a host) costs nothing that matters.
+The match table already keeps its records dense: when a pair is dropped, the
+last live record moves into its slot (`EndpointMatchTable::drop_pair`), so a
+scan visits `[0, live)` and nothing past it. That works because nothing holds
+a match record's index; a record names its endpoints by GUID. Which kind a
+table is depends on one question: does any other structure hold its handles?
 
-When no block has a free slot:
+| Table | Held by | Kind |
+|---|---|---|
+| Match records | nothing; looked up by GUID | moving |
+| Remote endpoints | nothing; found by GUID (`find_remote`) | moving |
+| Participants (active slots) | proxies, the SPDP active index | fixed |
+| Origins | every remote endpoint (`RemoteEndpoint::origin`) | fixed |
+| Locator lists | origins (`RemoteOrigin::list`), proxies | fixed |
+| Reader and writer proxies | local endpoints (`ProxyIndex`) | fixed |
 
-1. If the table is under budget, `malloc` one block, add its slots to the
-   free list, and take one.
+Moving a fixed entry would leave every holder pointing at the wrong one, so a
+fixed table gets its dense scans from a separate list instead.
+
+### Moving tables
+
+Live entries are `[0, count)`. Release moves the last live entry into the
+freed slot, as `drop_pair` does, and a scan that releases revisits that index.
+Allocation takes slot `count`, so a moving table needs no free list, and it
+never has a hole, so its blocks drain from the top on their own.
+
+- **Grow:** when `count` reaches the end of the top block, `malloc` the next
+  block.
+- **Free (hosts):** when `count` falls a whole block below the top block,
+  that block is empty and becomes the spare; a block above the spare is freed.
+
+### Fixed tables
+
+Entries stay at their handles, and a free list threaded through each block
+supplies new ones. Beside the entries, the table keeps a live list: a moving
+table of handles, `[0, count)`. Each entry stores its position in that list,
+so release is O(1):
+
+```text
+ release(h):   p = entry(h).pos
+               live[p] = live[--count]       last handle fills the hole
+               entry(live[p]).pos = p
+               push h on its block's free list
+
+ scan:         for (p = 0; p < count; ++p) visit(entry(live[p]))
+```
+
+This is the sparse-set layout (Briggs and Torczon 1993). It costs a handle in
+the live list and a position in the entry: 2 octets per entry on a one-octet
+table and 4 on a 16-bit one, which is 12% of a 16-octet origin.
+
+Allocation takes a slot from the lowest-numbered block that has one. Packing
+entries low lets the high blocks drain, the rule the slab allocator follows
+when it prefers partial slabs (Bonwick 1994). Allocations are discovery
+events, a few per second at most, so walking the per-block live counts (at
+most `kMaxBlocks`, tens on a host) costs nothing that matters. A fixed block
+is freed only when its live count is zero, so no live handle ever points at
+freed memory. Block 0 is never freed.
+
+### When the table is full
+
+1. If the table is under budget, `malloc` one block and take a slot. A fixed
+   table's live list grows with it, as a moving table.
 2. Otherwise, or if `malloc` returns null, report the table full. The caller
    takes the path it takes today: the two-tier peer table parks or displaces
    a peer, the remote endpoint table displaces an entry, and a proxy pool
    refuses the pair and keeps it waiting. The first refusal logs one warning
    naming the budget setting.
 
-## Freeing a block (hosts)
+### The spare block (hosts)
 
-Only a block with no live entry is freed, so no live handle is ever left
-pointing at freed memory. Block 0 is never freed. One empty block is kept as a
-spare, so a peer that leaves and rejoins across a block boundary does not
-`malloc` and `free` each time. A second empty block is freed.
+Both kinds keep one empty block as a spare, so a peer that leaves and rejoins
+across a block boundary does not `malloc` and `free` each time. A second empty
+block is freed.
 
 ```mermaid
 stateDiagram-v2
@@ -104,15 +155,20 @@ stateDiagram-v2
 ```
 
 Arduino and other grow-only builds never take the last transition: on a small
-heap, freeing and re-allocating mixed block sizes fragments the heap until a
-later grow fails.
+heap, freeing and re-allocating blocks of mixed sizes fragments the heap until
+a later grow fails.
 
 ## Scans
 
-A scan walks the allocated blocks and, in each, the live slots. Loops of the
-form `for (i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i)` become a range over the
-table. On a host, a 5-peer graph scans one block of 64, not 128 slots. On
-firmware, with one block, the loop is the one it is today.
+Every scan is a dense walk of `count` entries: a moving table walks its
+entries, and a fixed table walks its live list. Loops of the form
+`for (i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i)` become a range over the table, so
+a 5-peer graph visits 5 entries, not 128 slots.
+
+On firmware the moving tables are dense for free. The live list of a fixed
+table costs 2 octets per entry, 192 B for 96 known peers, and turns a 96-slot
+SPDP scan into a walk of the peers present. Whether firmware takes that trade
+is a measured choice on the board benches, not part of this design's goals.
 
 ## Threads
 
@@ -121,6 +177,11 @@ run on the pump thread, in the same step that inserts or releases the entry,
 under the lock that already guards the table's entries, so a reader under that
 lock never sees a half-filled block pointer. A block pointer is written only
 after its block is initialized.
+
+A pointer into a moving table is valid only until the next release, which
+may move another entry into its slot. The match table already follows this
+rule; code that holds a remote endpoint across a release looks it up again by
+GUID.
 
 ## Build modes
 
@@ -177,6 +238,10 @@ Firmware sets the budget equal to the static size. The capacity table in
   still name the same entries.
 - Releasing every entry of a block frees it only when another empty block is
   already kept, and never frees block 0.
+- After any sequence of inserts and releases, a scan visits each live entry
+  exactly once, and a fixed entry's handle names it until it is released.
+- Releasing the entry under a scan, in either kind of table, still visits
+  every other live entry once.
 - With `malloc` made to fail, a new participant takes the two-tier table's
   park or displacement path and one warning is logged.
 - At the budget, the table refuses in the same way.
@@ -187,6 +252,9 @@ Firmware sets the budget equal to the static size. The capacity table in
 
 ## References
 
+- P. Briggs and L. Torczon, "An Efficient Representation for Sparse Sets",
+  ACM LOPLAS 2(1-4), 1993 (dense list with a back index, O(1) insert and
+  delete).
 - J. Bonwick, "The Slab Allocator: An Object-Caching Kernel Memory
   Allocator", USENIX Summer 1994, §3 (slab layout, reclaiming empty slabs).
 - eProsima Fast DDS, `RTPSParticipantAllocationAttributes` and
