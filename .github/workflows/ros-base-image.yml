@@ -1,0 +1,183 @@
+# SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
+# SPDX-License-Identifier: Apache-2.0
+
+# Build the rosette ros-base image (tools/containers/rosette_ros_base.Dockerfile)
+# for every supported ROS 2 distribution on amd64 and arm64, prove each build
+# with the in-image smoke test (tools/containers/rosette_ros_base_smoke.sh: the
+# stock ros2 CLI on rmw_rosette, Fast DDS interop both ways, and a graph larger
+# than a microcontroller's peer table), and publish from main:
+#
+#   ghcr.io/<owner>/rosette:<distro>-ros-base          newest main
+#   ghcr.io/<owner>/rosette:<distro>-ros-base-<sha>    one commit, for pinning
+#
+# Each architecture builds and tests on a native runner, so the arm64 image a
+# Raspberry Pi or Jetson host pulls is the one that passed. On main each build
+# pushes by digest, and the publish job joins the two digests of a
+# distribution under its tags.
+name: ros-base-image
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ros-base-image.yml
+      - tools/containers/rosette_ros_base*
+      - tools/containers/rosette_ros_entrypoint.sh
+      - cmake/**
+      - include/**
+      - ports/**
+      - src/**
+      - rmw_rosette/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ros-base-image.yml
+      - tools/containers/rosette_ros_base*
+      - tools/containers/rosette_ros_entrypoint.sh
+      - cmake/**
+      - include/**
+      - ports/**
+      - src/**
+      - rmw_rosette/**
+  workflow_dispatch:
+
+# A newer push to a pull request cancels that pull request's run in progress;
+# runs on main each get their own group and always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      # Registry names are lowercase; the owner name may not be.
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/rosette" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: tools/containers/rosette_ros_base.Dockerfile
+          build-args: ROS_DISTRO=${{ matrix.distro }}
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: rosette-smoke:${{ matrix.distro }}
+          cache-from: type=gha,scope=ros-base-${{ matrix.distro }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=ros-base-${{ matrix.distro }}-${{ matrix.arch }},mode=max
+
+      # The large graph runs 60 Fast DDS participants in one process, which
+      # needs more file descriptors than a default container allows.
+      - name: Smoke test
+        run: >
+          docker run --rm --ulimit nofile=65536:65536
+          -e ROSETTE_SMOKE_PEERS=60
+          -v "$PWD/tools/containers:/t:ro"
+          rosette-smoke:${{ matrix.distro }}
+          /t/rosette_ros_base_smoke.sh
+
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Rebuilds from the cache the Build step just filled, so the pushed image
+      # is the tested one.
+      - name: Push by digest
+        id: push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: tools/containers/rosette_ros_base.Dockerfile
+          build-args: ROS_DISTRO=${{ matrix.distro }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=ros-base-${{ matrix.distro }}-${{ matrix.arch }}
+
+      - name: Save digest
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.distro }}-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/rosette" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-${{ matrix.distro }}-*
+          merge-multiple: true
+          path: digests
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ matrix.distro }}-ros-base
+            type=sha,prefix=${{ matrix.distro }}-ros-base-,format=short
+
+      - name: Join the architectures under the tags
+        working-directory: digests
+        run: |
+          mapfile -t tags < <(jq -r '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          sources=()
+          for digest in *; do
+              sources+=("$IMAGE@sha256:$digest")
+          done
+
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "$IMAGE:${{ matrix.distro }}-ros-base"

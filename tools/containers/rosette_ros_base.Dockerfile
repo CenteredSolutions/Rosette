@@ -10,7 +10,10 @@
 # same container can compare against stock middleware by setting
 # RMW_IMPLEMENTATION=rmw_fastrtps_cpp.
 #
-# Build from the repository root, one image per distribution:
+# The ros-base-image workflow publishes amd64 and arm64 builds of main, each
+# smoke-tested on its own architecture, as
+# ghcr.io/centeredsolutions/rosette:<distro>-ros-base. Build from the
+# repository root, one image per distribution:
 #
 #   docker build --build-arg ROS_DISTRO=jazzy -t rosette:jazzy-ros-base \
 #       -f tools/containers/rosette_ros_base.Dockerfile .
