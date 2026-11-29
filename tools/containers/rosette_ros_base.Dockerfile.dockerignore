@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
+# SPDX-License-Identifier: Apache-2.0
+
+# The build context is the repository root, which holds build trees and
+# firmware images many times the size of the sources; send only what the
+# rmw_rosette colcon package and the entrypoint read.
+*
+!cmake
+!include
+!ports
+!src
+!rmw_rosette
+!tools/containers/rosette_ros_entrypoint.sh
+!LICENSE
+!LICENSES
+!NOTICE
+rmw_rosette/test

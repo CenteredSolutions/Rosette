@@ -33,18 +33,20 @@
  *                     not its participant's defaults. At most
  *                     RTPS_MAX_REMOTE_LOCATOR_LISTS.
  *
- * The endpoints of one participant share its GUID prefix and, in every stack
- * this one interoperates with, announce its default unicast locators (Fast
- * DDS and Rosette list them, Cyclone DDS lists none), so they share one
- * origin that keeps no locators: they are reached at the defaults the SPDP
- * peer table keeps for their participant (RTPSParticipant resolves them),
+ * The endpoints of one participant share its GUID prefix and nearly all
+ * announce its default unicast locators (Fast DDS and Rosette list them,
+ * Cyclone DDS lists none), so they share one origin that keeps no locators:
+ * they are reached at the defaults the SPDP peer table keeps for their
+ * participant (RTPSParticipant resolves them),
  * and follow those defaults when an SPDP refresh changes them. The table
  * asks the participant for those defaults (set_participant_defaults()) and
  * compares an announced list with them once, when it is stored, by the
  * entry a proxy is addressed at (drop_participant_defaults()); a remote
  * endpoint then costs 16 octets however many locators its participant
  * announced, and a participant 16 more for its origin. Only an endpoint that
- * announces other locators takes an origin with a locator list of its own.
+ * announces other locators, as a stock Fast DDS participant's
+ * ros_discovery_info reader does, takes an origin with a locator list of its
+ * own.
  * At most RTPS_MAX_REMOTE_ENDPOINT_LOCATORS UDP locators are kept, the most
  * reachable first: SedpReader ranks an announced list as it decodes it
  * (LocalSubnets::offer()), and add_writer() and add_reader() narrow it
@@ -390,8 +392,10 @@ uint32_t name_key(const char* name) noexcept;
 static_assert(RTPS_MAX_REMOTE_ORIGINS >= 1 && RTPS_MAX_REMOTE_ORIGINS < 255,
               "RTPS_MAX_REMOTE_ORIGINS must fit a one-octet index below the none value 0xFF");
 /// Origins whose endpoints announced locators other than their participant's
-/// defaults. No stack this one interoperates with announces such locators by
-/// default, so a few cover endpoints configured with locators of their own.
+/// defaults. Stock Fast DDS gives each participant's ros_discovery_info reader
+/// a unicast port of its own, so every Fast DDS peer holds one list; a reader
+/// that finds none free stays unmatched. Rosette and Cyclone DDS endpoints use
+/// their participant's defaults and hold none.
 #ifndef RTPS_MAX_REMOTE_LOCATOR_LISTS
 #  define RTPS_MAX_REMOTE_LOCATOR_LISTS 4
 #endif
