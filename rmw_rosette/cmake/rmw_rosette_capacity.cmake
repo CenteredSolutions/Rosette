@@ -61,14 +61,15 @@
 # | matched endpoints (cap)   |  16 |  128 | /rosout hears every node               |
 # | matched readers, writers  | sum | 1024 | the shared proxy pools under that cap  |
 # | remote endpoints          | 128 |  512 | about 9 per node; extras are displaced |
-# | endpoint locator lists    |   4 |  126 | one per Fast DDS peer (see below)      |
+# | endpoint locator lists    |  32 |  126 | one per Fast DDS peer (see below)      |
 #
 # Stock Fast DDS gives each participant's ros_discovery_info reader a unicast
 # port of its own, so every Fast DDS peer holds one endpoint locator list
 # (52 octets) and a second origin (16 octets) beside its participant's; a peer
-# without a free list cannot learn this build's node names. Origins are sized
-# participants + lists, which a one-octet index caps at 254, so the host
-# column keeps a list for all but two remote participants.
+# without a free list cannot learn this build's node names. Lists default to
+# one per remote participant (8 on rmw_rosette firmware, which keeps 8 active
+# peers), and origins to participants + lists, which a one-octet index caps at
+# 254, so the host column keeps a list for all but two remote participants.
 #
 # The host column costs about 0.8 MB of bss and 1 MB of peak RSS in
 # `ros2 node list`, which then lists 60 of 60 peers where the MCU column
@@ -83,7 +84,6 @@ if(ROSETTE_OS STREQUAL "posix")
   set(_rr_matched_default 128)
   set(_rr_proxies_default 1024)
   set(_rr_remote_endpoints_default 512)
-  set(_rr_locator_lists_default 126)
 else()
   set(_rr_contexts_default 1)
   set(_rr_nodes_default 4)
@@ -94,7 +94,6 @@ else()
   set(_rr_matched_default 16)
   set(_rr_proxies_default "")
   set(_rr_remote_endpoints_default 128)
-  set(_rr_locator_lists_default 4)
 endif()
 set(RMW_ROSETTE_MAX_CONTEXTS ${_rr_contexts_default} CACHE STRING
     "rmw contexts (RTPS participants) per process")
@@ -128,8 +127,8 @@ set(RMW_ROSETTE_MATCHED_WRITERS "${_rr_proxies_default}" CACHE STRING
     "Remote writers matched across all local readers at once (the WriterProxy pool); empty: every reader at RMW_ROSETTE_MAX_MATCHED_ENDPOINTS")
 set(RMW_ROSETTE_MAX_REMOTE_ENDPOINTS ${_rr_remote_endpoints_default} CACHE STRING
     "Remote writers (and, separately, remote readers) known from SEDP; a stock rclpy/rclcpp node has about 9 of each. When full, an endpoint that matches a local one displaces one that matches none, so on a large network this need only cover the remote endpoints this process matches")
-set(RMW_ROSETTE_REMOTE_LOCATOR_LISTS ${_rr_locator_lists_default} CACHE STRING
-    "Remote participants whose endpoints announce a unicast locator of their own (1-254); stock Fast DDS does for every participant's ros_discovery_info reader, so a peer beyond this many cannot learn this build's node names")
+set(RMW_ROSETTE_REMOTE_LOCATOR_LISTS "" CACHE STRING
+    "Remote participants whose endpoints announce a unicast locator of their own; stock Fast DDS does for every participant's ros_discovery_info reader, so a peer beyond this many cannot learn this build's node names. Empty derives one per remote participant, as far as 254 origins allow")
 set(RMW_ROSETTE_MAX_DATAGRAM_SIZE 65500 CACHE STRING
     "Largest UDP datagram sent or received: 65500 on hosts, the largest message Fast DDS accepts; 1472 (1500-byte MTU) where IP fragmentation is unavailable (WIZnet hardware UDP). Larger samples go out as DATA_FRAG; peers must cap their datagrams to this too")
 set(RMW_ROSETTE_MAX_SAMPLE_SIZE 1048576 CACHE STRING
@@ -216,11 +215,19 @@ math(EXPR _rr_known_readers "${_rr_rtps_readers} + ${RMW_ROSETTE_MAX_REMOTE_ENDP
 # RMW_ROSETTE_MAX_MATCHED_ENDPOINTS.
 # Every participant's endpoints share one origin, and each that holds a
 # locator list takes a second (endpoint_match_table.hpp, Storage).
-math(EXPR _rr_remote_origins
-     "${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS} + ${RMW_ROSETTE_REMOTE_LOCATOR_LISTS}")
+if(RMW_ROSETTE_REMOTE_LOCATOR_LISTS STREQUAL "")
+  math(EXPR _rr_locator_lists "254 - ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
+  if(_rr_locator_lists GREATER RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS)
+    set(_rr_locator_lists ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
+  endif()
+else()
+  set(_rr_locator_lists ${RMW_ROSETTE_REMOTE_LOCATOR_LISTS})
+endif()
+
+math(EXPR _rr_remote_origins "${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS} + ${_rr_locator_lists}")
 if(_rr_remote_origins GREATER 254)
   message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS + "
-                      "RMW_ROSETTE_REMOTE_LOCATOR_LISTS (${_rr_remote_origins}) must be at most 254")
+                      "locator lists (${_rr_remote_origins}) must be at most 254")
 endif()
 
 if(RMW_ROSETTE_MATCHED_READERS STREQUAL "")
@@ -469,7 +476,7 @@ function(rmw_rosette_apply_capacity target)
     ${_rr_local_name_definition}
     RTPS_MAX_PEERS=${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}
     RTPS_MAX_KNOWN_PEERS=${RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS}
-    RTPS_MAX_REMOTE_LOCATOR_LISTS=${RMW_ROSETTE_REMOTE_LOCATOR_LISTS}
+    RTPS_MAX_REMOTE_LOCATOR_LISTS=${_rr_locator_lists}
     RTPS_MAX_REMOTE_ORIGINS=${_rr_remote_origins}
     RTPS_MAX_MATCHED_READERS=${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS}
     RTPS_MAX_MATCHED_WRITERS=${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS}

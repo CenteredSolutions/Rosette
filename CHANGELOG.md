@@ -31,18 +31,21 @@ version may change the public API.
 - `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` sizes the table of remote endpoints that
   announce a unicast locator of their own. Stock Fast DDS does this for every
   participant's `ros_discovery_info` reader, so each Fast DDS peer needs one.
+  It defaults to one per remote participant.
 
 ### Changed
 
 - POSIX host builds default to graph-sized limits: 128 remote participants, 128
   matches per endpoint, 512 remote endpoints, 8 nodes, and 32 publishers and
-  subscriptions. Firmware defaults are unchanged.
+  subscriptions. Other firmware limits are unchanged.
 
 ### Fixed
 
-- A host process lists every Fast DDS peer's nodes. With the firmware-sized
-  limits, `rmw_rosette` left the `ros_discovery_info` reader of every Fast DDS
-  peer past the fourth unmatched, and `ros2 node list` showed 28 of 60 peers.
+- Every Fast DDS peer learns `rmw_rosette`'s node names. `rmw_rosette` kept 4
+  endpoint locator lists, so it left the `ros_discovery_info` reader of every
+  Fast DDS peer past the fourth unmatched; firmware now keeps one list per active
+  peer (8, +336 B of RAM). On hosts, `ros2 node list` showed 28 of 60 peers with
+  the firmware-sized limits and now shows all 60.
 
 ## [0.1.0] - 2026-11-02
 
