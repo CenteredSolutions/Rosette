@@ -24,6 +24,25 @@ version may change the public API.
   `RMW_ROSETTE_HEAP_BUDGET` (64 MiB, half each for written and received samples).
   `RMW_ROSETTE_HEAP_SAMPLES` controls this and is off
   for firmware. A NACK_FRAG on a host can name any fragment of a sample.
+- `ghcr.io/centeredsolutions/rosette:<distro>-ros-base` images for Humble and
+  Jazzy on amd64 and arm64: stock `ros:<distro>-ros-base` with `rmw_rosette` as
+  the default RMW, built from `tools/containers/rosette_ros_base.Dockerfile` and
+  smoke-tested in CI against the `ros2` CLI and Fast DDS.
+- `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` sizes the table of remote endpoints that
+  announce a unicast locator of their own. Stock Fast DDS does this for every
+  participant's `ros_discovery_info` reader, so each Fast DDS peer needs one.
+
+### Changed
+
+- POSIX host builds default to graph-sized limits: 128 remote participants, 128
+  matches per endpoint, 512 remote endpoints, 8 nodes, and 32 publishers and
+  subscriptions. Firmware defaults are unchanged.
+
+### Fixed
+
+- A host process lists every Fast DDS peer's nodes. With the firmware-sized
+  limits, `rmw_rosette` left the `ros_discovery_info` reader of every Fast DDS
+  peer past the fourth unmatched, and `ros2 node list` showed 28 of 60 peers.
 
 ## [0.1.0] - 2026-11-02
 
