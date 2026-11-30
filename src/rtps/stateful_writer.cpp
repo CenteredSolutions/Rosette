@@ -137,9 +137,12 @@ bool StatefulWriter::add_change(HistoryChange&& change) noexcept {
                static_cast<unsigned long>(inserted->sequenceNumber.low),
                static_cast<unsigned long>(inserted->payload.size), writer_cache_.size());
     if (reliability_ == ReliabilityKind::RELIABLE) {
+        const uint32_t now_ms = rosette::platform::monotonic_ms();
         ++writesSinceHb_;
+        writeAfterQuiet_ = now_ms - lastWriteMs_ >= RTPS_FAST_HEARTBEAT_DELAY_MS;
+        lastWriteMs_ = now_ms;
         fastHbRoundsLeft_ = RTPS_FAST_HEARTBEAT_ROUNDS;
-        fastHbDueMs_ = rosette::platform::monotonic_ms() + RTPS_FAST_HEARTBEAT_DELAY_MS;
+        fastHbDueMs_ = now_ms + RTPS_FAST_HEARTBEAT_DELAY_MS;
     }
 
     mark_timers_stale();
@@ -1100,8 +1103,9 @@ uint32_t StatefulWriter::piggyback_interval() const noexcept {
 
 bool StatefulWriter::heartbeat_due() const noexcept {
     return reliability_ == ReliabilityKind::RELIABLE
-           && (writesSinceHb_ >= piggyback_interval()
-               || rosette::platform::monotonic_ms() - lastAskedMs_ >= RTPS_FAST_HEARTBEAT_DELAY_MS);
+           && (writesSinceHb_ >= piggyback_interval() || writeAfterQuiet_
+               || rosette::platform::monotonic_ms() - lastAskedMs_
+                      >= RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS);
 }
 
 void StatefulWriter::encode_heartbeat(Octet* out, const EntityId& reader_id) const noexcept {

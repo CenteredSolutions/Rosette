@@ -119,7 +119,7 @@ static bool tc_swr_8_4_15_001(std::string& err) {
                                   5u, 1000u);
     CHECK(w.matched_reader_add(reader, &kLoc, 1u, false), "match");
 
-    // All four writes fall at the writer's start, inside RTPS_FAST_HEARTBEAT_DELAY_MS,
+    // All four writes fall at the writer's start, inside RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS,
     // so only the write count decides which carry a HEARTBEAT.
     g_stateful_writer_test_now_ms = 0u;
     const Octet payload[3] = {0xAAu, 0xBBu, 0xCCu};
@@ -168,7 +168,9 @@ static bool tc_swr_8_4_15_002(std::string& err) {
     CHECK(w.matched_reader_add(reader, &kLoc, 1u, false), "match");
 
     const Octet payload[4] = {1u, 2u, 3u, 4u};
-    g_stateful_writer_test_now_ms = 0u;
+    // Write 1 falls just before the periodic HEARTBEAT, so writes 2 and 3
+    // come too soon after a write for it to ask on that account.
+    g_stateful_writer_test_now_ms = 999u;
     CHECK(w.write_async(ChangeKind::ALIVE, payload, 4u), "write 1");
     g_stateful_writer_test_now_ms = 1000u;
     w.tick(1000u);

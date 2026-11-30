@@ -78,22 +78,38 @@
  * schedule (RTPS_FAST_HEARTBEAT_DELAY_MS and RTPS_FAST_HEARTBEAT_ROUNDS):
  *
  * @verbatim
- *   write          +50 ms          +150 ms          +350 ms          +750 ms
- *     | DATA (+HB)   | HB              | HB               | HB               | HB
- *     +--------------+-----------------+------------------+------------------+--> period
- *           50              100               200                400        (wait)
+ *   write    +20   +60      +140          +300                  +620    +1260 ms
+ *     | DATA  | HB  | HB     | HB            | HB                   | HB     | HB
+ *     +-------+-----+--------+---------------+----------------------+-- .. -+--> period
+ *        20     40      80          160                320            640   (wait)
  *
  *   every reliable reader ACKs the newest change  -> the schedule ends
- *   another write                                 -> it restarts at 50 ms
+ *   another write                                 -> it restarts at 20 ms
  *   a NACK or NACK_FRAG requests a repair         -> the next round moves one wait later
  * @endverbatim
  *
+ * The first wait bounds how long a lost last change goes unnoticed, so the
+ * worst case for repairing one lost change is that wait, a round trip, and
+ * RTPS_REPAIR_FIRST_DELAY_MS: about 25 ms on a wired LAN. The default leaves
+ * about four times the slowest acknowledgment seen there, a busy board's
+ * and a stock reader's delay before it answers a HEARTBEAT included; a
+ * slower link wants a longer wait, or each write is probed before its
+ * acknowledgment can arrive. A probe that comes early costs a HEARTBEAT and
+ * an ACKNACK, never a resent DATA. The doubling rounds
+ * keep asking for about as long as a peer's receive buffer takes to drain
+ * after an overflow.
+ *
  * - The write itself asks: its DATA carries the piggybacked HEARTBEAT when
- *   RTPS_FAST_HEARTBEAT_DELAY_MS has passed since the writer last asked
- *   every reader, besides every depth/2-th write. A topic slower than that
- *   is acknowledged within a round trip of each sample, for one ACKNACK per
- *   sample and no extra datagram from the writer, and the rounds never fire;
- *   a faster topic asks at most once per delay.
+ *   it comes at least the first wait after the writer's previous write,
+ *   when RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS has passed since the writer
+ *   last asked every reader, and on every depth/2-th write. A topic slower
+ *   than the first wait, such as a 50 Hz stream or a service, so has every
+ *   sample acknowledged within a round trip, for one ACKNACK per sample and
+ *   no extra datagram from the writer, and a round fires only when a DATA
+ *   or its ACKNACK is lost. A faster topic restarts the schedule before a
+ *   round is due and is asked once per spacing, so it draws at most one
+ *   ACKNACK per reader per spacing; the round after its last write asks for
+ *   the tail.
  * - A round sends a non-final HEARTBEAT directed to each reader served
  *   reliably that has not acknowledged the newest change, so a reader that
  *   is up to date receives nothing. A reader whose repair is waiting out
@@ -226,17 +242,23 @@ struct FragmentRepairSet {
 #endif
 
 /// The first wait of the HEARTBEAT schedule a write starts (StatefulWriter,
-/// "Heartbeats after a write"), and the shortest time between two HEARTBEATs
-/// the writes themselves piggyback on that account, so a fast topic draws at
-/// most one ACKNACK per reader per delay.
+/// "Heartbeats after a write"): how long a lost last change can go unnoticed.
 #ifndef RTPS_FAST_HEARTBEAT_DELAY_MS
-#  define RTPS_FAST_HEARTBEAT_DELAY_MS 50u
+#  define RTPS_FAST_HEARTBEAT_DELAY_MS 20u
 #endif
 
 /// Rounds of that schedule, each waiting twice as long as the one before; 0
 /// leaves only the periodic HEARTBEAT.
 #ifndef RTPS_FAST_HEARTBEAT_ROUNDS
-#  define RTPS_FAST_HEARTBEAT_ROUNDS 4u
+#  define RTPS_FAST_HEARTBEAT_ROUNDS 6u
+#endif
+
+/// The shortest time between two HEARTBEATs that writes piggyback on account
+/// of time (StatefulWriter, "Heartbeats after a write"), so a topic faster
+/// than RTPS_FAST_HEARTBEAT_DELAY_MS draws at most one ACKNACK per reader
+/// per spacing.
+#ifndef RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS
+#  define RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS 50u
 #endif
 
 /// How long a reader's first repair waits after its NACK (StatefulWriter,
@@ -248,6 +270,8 @@ struct FragmentRepairSet {
 
 static_assert(RTPS_FAST_HEARTBEAT_DELAY_MS >= 1u, "RTPS_FAST_HEARTBEAT_DELAY_MS must be >= 1");
 static_assert(RTPS_FAST_HEARTBEAT_ROUNDS <= 8u, "RTPS_FAST_HEARTBEAT_ROUNDS must be 0 to 8");
+static_assert(RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS >= 1u,
+              "RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS must be >= 1");
 
 /// The pool a writer takes its reader proxies from.
 using ReaderProxyPool = TypedProxyPool<ReaderProxy>;
@@ -1375,10 +1399,12 @@ private:
      * - Correct means: every UNSENT change is attempted once per reader and
      *   leaves UNSENT whether or not the send succeeds; a HEARTBEAT reaches
      *   every matched reader with the piggyback_interval()-th write since the
-     *   last HEARTBEAT, or with the first write RTPS_FAST_HEARTBEAT_DELAY_MS
-     *   after one, and with no write before it.
+     *   last HEARTBEAT, with a write RTPS_FAST_HEARTBEAT_DELAY_MS or more after
+     *   the previous write, or with the first write
+     *   RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS after the last HEARTBEAT, and with
+     *   no write before it.
      * - Covered by: TC-SWR-8.4.9-005, TC-SWR-8.4.15-001, TC-SWR-8.4.15-002,
-     *   TC-SWR-8.4.15-009.
+     *   TC-SWR-8.4.15-009, TC-SWR-8.4.15-011, TC-SWR-8.4.15-012.
      *
      * References:
      * - OMG DDSI-RTPS 2.5 §8.4.9.2 (reliable StatefulWriter, UNSENT ->
@@ -1535,8 +1561,10 @@ private:
     uint32_t piggyback_interval() const noexcept;
 
     /// @brief True when a RELIABLE writer has made piggyback_interval() writes
-    ///   since its last HEARTBEAT, or last asked every reader at least
-    ///   RTPS_FAST_HEARTBEAT_DELAY_MS ago, so the next send should carry one.
+    ///   since its last HEARTBEAT, its newest write came at least
+    ///   RTPS_FAST_HEARTBEAT_DELAY_MS after the one before, or it last asked
+    ///   every reader at least RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS ago, so the
+    ///   next send should carry one.
     bool heartbeat_due() const noexcept;
 
     /// @brief The wait before the next round of the schedule after a write:
@@ -1665,8 +1693,10 @@ private:
     uint32_t       writesSinceHb_  = 0;  ///< RELIABLE writes since any HEARTBEAT.
     uint32_t lastAskedMs_ = 0;           ///< When a HEARTBEAT last asked every behind reader.
     uint32_t fastHbDueMs_ = 0;           ///< When the next round after a write is due.
+    uint32_t lastWriteMs_ = 0;           ///< When the newest RELIABLE write was added.
     bool           releaseRepliesOnDelivery_ = false;  ///< Service reply writer.
     uint8_t fastHbRoundsLeft_ = 0;  ///< Rounds left after the last write; 0 = none.
+    bool writeAfterQuiet_ = false;  ///< The newest write came a first wait after the one before.
     uint32_t       evictedUnacknowledged_ = 0;         ///< See evicted_unacknowledged().
     FragmentRepair fragRepair_{};                      ///< Pending NACK_FRAG repair.
     bool           replayPending_ = false;  ///< Some proxy is replaying (drain_replays()).

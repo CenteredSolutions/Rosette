@@ -7,8 +7,8 @@
  *
  * A reader answers only a HEARTBEAT, so a lost last change of a burst is
  * repaired only when the writer next asks (§8.4.15.4). After each write the
- * writer asks every reader behind the newest change at 50, 150, 350 and
- * 750 ms, until each has acknowledged it; a slow topic's writes carry the
+ * writer asks every reader behind the newest change after each of a few
+ * doubling waits, until each has acknowledged it; a slow topic's writes carry the
  * HEARTBEAT in their own DATA; a NACK_FRAG moves the next round one wait
  * later. See "Heartbeats after a write" in stateful_writer.hpp.
  */
@@ -107,6 +107,10 @@ const Octet kPayload[2] = {0x12u, 0x34u};
 /// Long enough that no periodic HEARTBEAT falls inside a test.
 constexpr uint32_t kPeriod = 60000u;
 
+constexpr uint32_t kWait = RTPS_FAST_HEARTBEAT_DELAY_MS;
+constexpr uint32_t kSpacing = RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS;
+static_assert(kWait >= 4u && kSpacing >= 4u, "the tests place events between waits");
+
 using Writer = StatefulWriterStorage<8, 2>;
 
 void acknowledge(StatefulWriter& w, const Guid& reader, int64_t next_sn, int32_t count,
@@ -131,21 +135,25 @@ bool write_at(StatefulWriter& w, uint32_t now_ms) {
 }  // namespace
 
 // §8.4.15.4: an unacknowledged write is probed with a non-final HEARTBEAT
-// directed to the reader at 50, 150, 350 and 750 ms, and then not again
-// before the periodic HEARTBEAT.
+// directed to the reader after each of RTPS_FAST_HEARTBEAT_ROUNDS doubling
+// waits, and then not again before the periodic HEARTBEAT.
 static bool tc_swr_8_4_15_006(std::string& err) {
     HeartbeatTransport tx{};
     Writer w(kWriter, ReliabilityKind::RELIABLE, DurabilityKind::VOLATILE, tx, 5u, kPeriod);
     CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match");
     CHECK(write_at(w, 1000u), "write");
-    CHECK(w.tick(1000u) == 50u, "the first round is due 50 ms after the write");
-    CHECK(w.ms_until_next_timer(1000u) == 50u, "ms_until_next_timer agrees with tick");
+    CHECK(w.tick(1000u) == kWait, "the first round is due one wait after the write");
+    CHECK(w.ms_until_next_timer(1000u) == kWait, "ms_until_next_timer agrees with tick");
 
-    const uint32_t rounds[] = {1050u, 1150u, 1350u, 1750u};
+    uint32_t at = 1000u;
+    uint32_t wait = kWait;
     int expected = 0;
-    for (const uint32_t at : rounds) {
+    for (uint32_t round = 0u; round < RTPS_FAST_HEARTBEAT_ROUNDS; ++round) {
+        at += wait;
+        wait *= 2u;
         (void)w.tick(at - 1u);
         CHECK(tx.probes() == expected, "no round before it is due");
+
         (void)w.tick(at);
         ++expected;
         CHECK(tx.probes() == expected, "one probe per round");
@@ -155,7 +163,7 @@ static bool tc_swr_8_4_15_006(std::string& err) {
     CHECK(last.dest == kLocA && last.hb.readerId == kReaderA.entityId,
           "the probe is directed to the reader");
     CHECK(last.hb.lastSN == SequenceNumber::from_int64(1), "the probe announces the write");
-    CHECK(w.ms_until_next_timer(1750u) == kPeriod - 1750u,
+    CHECK(w.ms_until_next_timer(at) == kPeriod - at,
           "after the last round only the periodic HEARTBEAT is pending");
     (void)w.tick(5000u);
     (void)w.tick(30000u);
@@ -164,25 +172,29 @@ static bool tc_swr_8_4_15_006(std::string& err) {
 }
 
 // §8.4.15.4: once the reader acknowledges the newest change the schedule
-// ends, and a new write starts it again at 50 ms.
+// ends, and a new write starts it again from the first wait.
 static bool tc_swr_8_4_15_007(std::string& err) {
     HeartbeatTransport tx{};
     Writer w(kWriter, ReliabilityKind::RELIABLE, DurabilityKind::VOLATILE, tx, 5u, kPeriod);
     CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match");
     CHECK(write_at(w, 1000u), "write SN 1");
-    acknowledge(w, kReaderA, 2, 1, 1020u);
-    CHECK(w.tick(1050u) == UINT32_MAX, "an acknowledged writer has no timer");
+    acknowledge(w, kReaderA, 2, 1, 1000u + kWait / 2u);
+    CHECK(w.tick(1000u + kWait) == UINT32_MAX, "an acknowledged writer has no timer");
     CHECK(tx.probes() == 0, "an acknowledged write is not probed");
 
     CHECK(write_at(w, 2000u), "write SN 2");
-    (void)w.tick(2050u);
-    CHECK(tx.probes() == 1, "a new write is probed at 50 ms");
-    CHECK(write_at(w, 2100u), "write SN 3");
-    (void)w.tick(2149u);
+    (void)w.tick(2000u + kWait);
+    CHECK(tx.probes() == 1, "a new write is probed after the first wait");
+
+    // SN 3 falls between the first and second rounds of SN 2's schedule.
+    const uint32_t third = 2000u + kWait + kWait / 2u;
+    CHECK(write_at(w, third), "write SN 3");
+    (void)w.tick(third + kWait - 1u);
     CHECK(tx.probes() == 1, "a write restarts the schedule");
-    (void)w.tick(2150u);
+
+    (void)w.tick(third + kWait);
     CHECK(tx.probes() == 2 && tx.sent.back().hb.lastSN == SequenceNumber::from_int64(3),
-          "the restarted schedule probes 50 ms after the newest write");
+          "the restarted schedule probes one wait after the newest write");
     return true;
 }
 
@@ -194,8 +206,8 @@ static bool tc_swr_8_4_15_008(std::string& err) {
     CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match A");
     CHECK(w.matched_reader_add(kReaderB, &kLocB, 1u, false), "match B");
     CHECK(write_at(w, 1000u), "write");
-    acknowledge(w, kReaderB, 2, 1, 1010u);
-    (void)w.tick(1050u);
+    acknowledge(w, kReaderB, 2, 1, 1000u + kWait / 2u);
+    (void)w.tick(1000u + kWait);
     CHECK(tx.probes_to(kLocA) == 1, "the reader behind is probed");
     CHECK(tx.probes_to(kLocB) == 0, "the reader that acknowledged is not");
 
@@ -205,26 +217,101 @@ static bool tc_swr_8_4_15_008(std::string& err) {
           "match best-effort");
     CHECK(write_at(w2, 1000u), "write to best-effort");
     CHECK(w2.tick(1000u) == UINT32_MAX, "a best-effort reader leaves no timer");
-    (void)w2.tick(1050u);
+    (void)w2.tick(1000u + kWait);
     CHECK(tx2.sent.empty(), "a best-effort reader receives no HEARTBEAT");
     return true;
 }
 
-// §8.4.15.4: a write at least 50 ms after the writer last asked carries the
-// HEARTBEAT in its own datagram; a sooner one waits for depth/2 writes.
+// §8.4.15.4: a write that comes at least one wait after the writer's
+// previous write carries the HEARTBEAT in its own datagram, even inside the
+// spacing; a sooner one does not, and the schedule probes one wait after it.
 static bool tc_swr_8_4_15_009(std::string& err) {
     HeartbeatTransport tx{};
     Writer w(kWriter, ReliabilityKind::RELIABLE, DurabilityKind::VOLATILE, tx, 5u, kPeriod);
     CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match");
     CHECK(write_at(w, 1000u), "write 1");
     CHECK(tx.sent.size() == 1u && tx.sent[0].with_data, "the first write carries a HEARTBEAT");
-    CHECK(write_at(w, 1020u), "write 2");
-    CHECK(tx.sent.size() == 1u, "a write 20 ms later does not");
-    CHECK(write_at(w, 1050u), "write 3");
+
+    const uint32_t quick = 1000u + kWait / 2u;
+    CHECK(write_at(w, quick), "write 2");
+    CHECK(tx.sent.size() == 1u, "a write sooner than one wait after the previous does not");
+
+    const uint32_t after_quiet = quick + kWait;
+    CHECK(after_quiet - 1000u < kSpacing, "write 3 falls inside the spacing");
+    CHECK(write_at(w, after_quiet), "write 3");
     CHECK(tx.sent.size() == 2u && tx.sent[1].with_data && !tx.sent[1].hb.finalFlag,
-          "a write 50 ms after the last HEARTBEAT carries one");
-    (void)w.tick(1099u);
-    CHECK(tx.probes() == 0, "a write's own HEARTBEAT and the schedule do not overlap");
+          "a write one wait after the previous carries a non-final HEARTBEAT");
+
+    (void)w.tick(after_quiet + kWait - 1u);
+    CHECK(tx.probes() == 0, "the schedule waits one wait after the write's own HEARTBEAT");
+
+    acknowledge(w, kReaderA, 4, 1, after_quiet + 1u);
+    (void)w.tick(after_quiet + kWait);
+    CHECK(tx.probes() == 0, "a write acknowledged within the wait is never probed");
+    return true;
+}
+
+// §8.4.15.4: a stream faster than one wait carries a HEARTBEAT once per
+// RTPS_PIGGYBACK_HEARTBEAT_SPACING_MS, and the round after its last write
+// asks for the tail.
+static bool tc_swr_8_4_15_011(std::string& err) {
+    HeartbeatTransport tx{};
+    StatefulWriterStorage<32, 2> w(kWriter, ReliabilityKind::RELIABLE, DurabilityKind::VOLATILE, tx,
+                                   5u, kPeriod);
+    CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match");
+
+    // Writes half a wait apart: the count rule (every 16th write) never
+    // falls inside one spacing.
+    const uint32_t step = kWait / 2u;
+    CHECK(kSpacing / step < 16u, "the count rule stays out of the spacing");
+    uint32_t at = 1000u;
+    CHECK(write_at(w, at), "first write");
+    while (at + step < 1000u + kSpacing) {
+        at += step;
+        CHECK(write_at(w, at), "write inside the spacing");
+        (void)w.tick(at);
+    }
+
+    CHECK(tx.sent.size() == 1u && tx.probes() == 0,
+          "inside the spacing only the first write asked, and no round fell due");
+
+    at += step;
+    CHECK(write_at(w, at), "write one spacing after the first");
+    CHECK(tx.sent.size() == 2u && tx.sent[1].with_data,
+          "the first write one spacing after the last HEARTBEAT carries one");
+
+    (void)w.tick(at + kWait);
+    CHECK(tx.probes() == 1, "the round after the last write asks for the tail");
+    return true;
+}
+
+// §8.4.15.4: a probe does not keep the next write from asking. A stream
+// whose period lies between one wait and one wait plus the spacing, with
+// every acknowledgment lost, carries a HEARTBEAT in every DATA instead of
+// sending each sample as a DATA and a probe that the next write leans on.
+static bool tc_swr_8_4_15_012(std::string& err) {
+    HeartbeatTransport tx{};
+    StatefulWriterStorage<32, 2> w(kWriter, ReliabilityKind::RELIABLE, DurabilityKind::VOLATILE, tx,
+                                   5u, kPeriod);
+    CHECK(w.matched_reader_add(kReaderA, &kLocA, 1u, false), "match");
+
+    const uint32_t period = kWait + kSpacing / 2u;
+    uint32_t at = 1000u;
+    for (int i = 0; i < 4; ++i) {
+        CHECK(write_at(w, at), "write");
+        (void)w.tick(at + kWait);
+        at += period;
+    }
+
+    int piggybacked = 0;
+    for (const SentHeartbeat& s : tx.sent) {
+        if (s.with_data) {
+            ++piggybacked;
+        }
+    }
+
+    CHECK(piggybacked == 4, "each write carries a HEARTBEAT though a probe asked since");
+    CHECK(tx.probes() == 4, "each unacknowledged write is probed one wait after it");
     return true;
 }
 
@@ -246,13 +333,15 @@ static bool tc_swr_8_4_15_010(std::string& err) {
     nf.count = 1;
     ParseContext ctx{};
     ctx.senderGuidPrefix = kReaderA.prefix;
-    g_stateful_writer_test_now_ms = 1040u;
+    const uint32_t nack_at = 1000u + kWait - 2u;
+    g_stateful_writer_test_now_ms = nack_at;
     w.on_nack_frag(ctx, nf);
 
-    (void)w.tick(1050u);
+    (void)w.tick(1000u + kWait);
+    (void)w.tick(nack_at + kWait - 1u);
     CHECK(tx.probes() == 0, "no round falls due inside one wait of the NACK_FRAG");
-    CHECK(w.ms_until_next_timer(1050u) == 40u, "the round moves to 50 ms after the NACK_FRAG");
-    (void)w.tick(1090u);
+
+    (void)w.tick(nack_at + kWait);
     CHECK(tx.probes_to(kLocA) == 1 && tx.probes_to(kLocB) == 1,
           "the deferred round probes every reader still behind");
     return true;
@@ -260,7 +349,7 @@ static bool tc_swr_8_4_15_010(std::string& err) {
 
 void append_stateful_writer_tests_8_4_15_fast_heartbeat(std::vector<TestCase>& tests) {
     tests.push_back({"TC-SWR-8.4.15-006",
-                     "§8.4.15.4: an unacknowledged write is probed at 50, 150, 350 and 750 ms, "
+                     "§8.4.15.4: an unacknowledged write is probed after each doubling wait, "
                      "then only by the periodic HEARTBEAT.",
                      tc_swr_8_4_15_006});
     tests.push_back({"TC-SWR-8.4.15-007",
@@ -272,12 +361,21 @@ void append_stateful_writer_tests_8_4_15_fast_heartbeat(std::vector<TestCase>& t
                      "readers never are.",
                      tc_swr_8_4_15_008});
     tests.push_back({"TC-SWR-8.4.15-009",
-                     "§8.4.15.4: a write 50 ms after the last HEARTBEAT carries one in its "
-                     "datagram.",
+                     "§8.4.15.4: a write one wait after the previous write carries a "
+                     "HEARTBEAT in its datagram.",
                      tc_swr_8_4_15_009});
     tests.push_back({"TC-SWR-8.4.15-010",
                      "§8.4.4: a NACK_FRAG moves the next round one wait later.",
                      tc_swr_8_4_15_010});
+    tests.push_back({"TC-SWR-8.4.15-011",
+                     "§8.4.15.4: a stream faster than one wait asks once per spacing, and "
+                     "the round after its last write asks for the tail.",
+                     tc_swr_8_4_15_011});
+    tests.push_back({"TC-SWR-8.4.15-012",
+                     "§8.4.15.4: a probe does not keep the next write from carrying a "
+                     "HEARTBEAT, so a lost acknowledgment never turns a stream into DATA "
+                     "plus probe per sample.",
+                     tc_swr_8_4_15_012});
 }
 
 }  // namespace spec_test
