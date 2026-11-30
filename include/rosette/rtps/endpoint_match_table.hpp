@@ -108,6 +108,16 @@
  *   topic or type changed, or it was forgotten); the owner tells graph
  *   observers to re-query.
  *
+ * Order
+ * -----
+ * The table keeps no order. Endpoints take whatever slot is free, and a
+ * displaced or forgotten endpoint frees its slot for the next one; pair
+ * records are packed, and removing one moves the last record into its place.
+ * So the order in which on_match and on_unmatch report pairs, including the
+ * pairs one call reports or dissolves together, is unspecified, and an owner
+ * must not depend on it. The one promise is the binding order of waiting
+ * pairs, which follows their tickets (see Waiting matches).
+ *
  * Waiting matches
  * ---------------
  * The owner binds a proxy from a fixed pool for every local half of a pair
@@ -257,6 +267,10 @@ struct DiscoveredReaderData {
     DurabilityKind  durabilityKind     = DurabilityKind::VOLATILE;
     TopicKind       topicKind          = TopicKind::NO_KEY;
     bool            expectsInlineQos   = false;
+    /// A local reader that pairs with remote writers only, never with a
+    /// writer of its own participant (ReaderConfig::ignoresLocalWriters).
+    /// Never on the wire; SEDP leaves it false for a remote reader.
+    bool            ignoresLocalWriters = false;
     /// USER_DATA QoS (DDS 1.4 §2.2.3.1), announced as PID_USER_DATA when
     /// non-null: a NUL-terminated string sent without its NUL. Set for a local
     /// endpoint only; the data borrows it, and SEDP does not decode it from
@@ -444,7 +458,8 @@ struct MatchedEndpoint {
  * its endpoints once the peer is first activated.
  *
  * - `on_endpoint` fires for every valid local or remote endpoint, including
- *   one the table has no room for, and again for a repeated announcement.
+ *   one the table has no room for, and again for a repeated announcement. It
+ *   carries the reliability and durability the announcement offers or requests.
  * - `on_endpoint_gone` fires for each endpoint its participant withdraws.
  * - `on_participant_gone` is the one notice that a participant left, for all
  *   of its endpoints.
@@ -461,7 +476,8 @@ struct MatchedEndpoint {
 struct GraphEndpointObserver {
     void* user = nullptr;
     void (*on_endpoint)(void* user, const Guid& guid, const char* topic, const char* type,
-                        bool is_writer) noexcept = nullptr;
+                        bool is_writer, ReliabilityKind reliability,
+                        DurabilityKind durability) noexcept = nullptr;
     void (*on_endpoint_gone)(void* user, const Guid& guid) noexcept = nullptr;
     void (*on_participant_gone)(void* user, const GuidPrefix& prefix) noexcept = nullptr;
     void (*on_participant_refreshing)(void* user, const GuidPrefix& prefix) noexcept = nullptr;
@@ -482,6 +498,10 @@ public:
     /// again. `topic` is the topic name of the pair's local endpoint, valid
     /// for the call. Returns `true` when every local endpoint of the pair
     /// holds a proxy for its partner, `false` when the pair waits for one.
+    /// The pair is already recorded, and counts as matched and not waiting,
+    /// while the callback runs. The callback must not add or remove endpoints
+    /// or pairs in this table: the table holds the pair's record across the
+    /// call, and removing a pair moves records.
     using OnMatch = bool (*)(const MatchedEndpoint& writer, const MatchedEndpoint& reader,
                              const char* topic, void* user_data) noexcept;
 
@@ -556,7 +576,9 @@ public:
      *
      * A local writer is compared with every local reader by name and with
      * every remote reader by topic and type key (name_key()); a remote
-     * writer is compared with every local reader by name. Adding a known
+     * writer is compared with every local reader by name. A local reader
+     * recorded with DiscoveredReaderData::ignoresLocalWriters pairs with no
+     * local writer, whichever of the two is added first. Adding a known
      * GUID updates its record and reports only pairs not reported before.
      * A writer whose topic or type name did not fit a TopicName is ignored.
      * When the remote writer table is full, a remote writer that pairs with
@@ -570,9 +592,10 @@ public:
      * - Correct means: every compatible pair with a local endpoint is
      *   reported exactly once until it is dissolved; remote-remote pairs
      *   never are; a full table still admits a remote endpoint that
-     *   completes a match unless every stored record is in one.
+     *   completes a match unless every stored record is in one; a reader
+     *   that ignores local writers is paired with remote writers alone.
      * - Covered by: TC-SEDP-8.5.5.1-001..005, TC-SEDP-8.5.5.1-008,
-     *   TC-SEDP-8.5.5.1-009, TC-SEDP-8.5.4-002.
+     *   TC-SEDP-8.5.5.1-009, TC-SEDP-8.5.5.1-018, TC-SEDP-8.5.4-002.
      *
      * References:
      * - OMG DDSI-RTPS 2.5 §8.5.5.1
@@ -861,7 +884,8 @@ public:
      */
     bool local_writer_data(const Guid& guid, DiscoveredWriterData& out) const noexcept;
 
-    /// @brief As local_writer_data(), for a local reader; also fills expectsInlineQos.
+    /// @brief As local_writer_data(), for a local reader; also fills expectsInlineQos and
+    /// ignoresLocalWriters.
     bool local_reader_data(const Guid& guid, DiscoveredReaderData& out) const noexcept;
 
 private:
@@ -875,15 +899,21 @@ private:
         uint16_t type = Names::kNone;   ///< Type name in names_.
         uint16_t userData = Names::kNone;  ///< USER_DATA string in names_, or kNone.
         uint8_t  reliability = 1u;      ///< ReliabilityKind.
-        /// DurabilityKind in the low bits, kExpectsInlineQos above them: one
-        /// octet, so the record stays 32 octets with userData.
+        /// DurabilityKind in the low bits, kIgnoresLocalWriters and
+        /// kExpectsInlineQos above them: one octet, so the record stays 32
+        /// octets with userData.
         uint8_t  flags = 0u;
 
         static constexpr uint8_t kExpectsInlineQos = 0x80u;
+        /// A reader that pairs with remote writers only.
+        static constexpr uint8_t kIgnoresLocalWriters = 0x40u;
+        static constexpr uint8_t kDurabilityMask = 0x3Fu;
 
-        static uint8_t make_flags(DurabilityKind durability, bool expects_inline_qos) noexcept {
+        static uint8_t make_flags(DurabilityKind durability, bool expects_inline_qos,
+                                  bool ignores_local_writers) noexcept {
             return static_cast<uint8_t>(static_cast<uint8_t>(durability)
-                                        | (expects_inline_qos ? kExpectsInlineQos : 0u));
+                                        | (expects_inline_qos ? kExpectsInlineQos : 0u)
+                                        | (ignores_local_writers ? kIgnoresLocalWriters : 0u));
         }
 
         bool valid() const noexcept { return guid != GUID_UNKNOWN; }
@@ -893,10 +923,12 @@ private:
         }
 
         DurabilityKind durability_kind() const noexcept {
-            return static_cast<DurabilityKind>(flags & ~kExpectsInlineQos);
+            return static_cast<DurabilityKind>(flags & kDurabilityMask);
         }
 
         bool expects_inline_qos() const noexcept { return (flags & kExpectsInlineQos) != 0u; }
+
+        bool ignores_local_writers() const noexcept { return (flags & kIgnoresLocalWriters) != 0u; }
     };
 
     static_assert(sizeof(LocalEndpoint) == 32u, "a local endpoint record is 32 octets");
@@ -1049,8 +1081,7 @@ private:
         /// Drawn from next_ticket_ when the pair was reported; orders waiting pairs.
         uint16_t ticket = 0u;
         /// The owner could not bind a proxy for some local half of the pair.
-        bool waiting = false;
-        bool active() const noexcept { return writer_guid != GUID_UNKNOWN; }
+        bool     waiting = false;
     };
 
     static constexpr uint32_t kMaxMatches = RTPS_MAX_MATCH_RECORDS;
@@ -1318,7 +1349,7 @@ private:
     bool report_reader_pairs(const LocalEndpoint& r, bool stop_at_bind) noexcept;
 
     /// @brief Describes a recorded pair as report() described it; false when
-    /// either endpoint is no longer stored, which no active record allows:
+    /// either endpoint is no longer stored, which no live record allows:
     /// every path that forgets an endpoint dissolves its pairs first, and
     /// displacement spares an endpoint in any record, waiting or not.
     bool describe(const MatchRecord& m, MatchedEndpoint& writer, MatchedEndpoint& reader,
@@ -1345,8 +1376,9 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.5.1 (endpoint matching)
      */
     void renumber_waiting_tickets() noexcept;
-    /// Forgets one recorded pair and reports it through on_unmatch.
-    void drop_pair(MatchRecord& m) noexcept;
+    /// Forgets the pair in record `i` and reports it through on_unmatch. The
+    /// last live record moves into slot `i`, so a scan that drops visits `i` again.
+    void drop_pair(uint32_t i) noexcept;
 
     /// Reports every recorded pair involving `guid` as dissolved and forgets it.
     void dissolve(const Guid& guid, bool is_writer) noexcept;
@@ -1415,6 +1447,13 @@ private:
     GuidPrefix local_prefix_ = {};
     /// Next ticket to issue; below kRenumberTicketsAt after every report().
     uint16_t next_ticket_ = 0u;
+    /// Records [0, live_) of matches_ hold pairs and the rest are free, so a
+    /// scan costs the pairs that exist rather than the table's capacity, and
+    /// a new pair takes record live_.
+    uint32_t            live_ = 0u;
+    /// Records marked waiting. Bounds the waiting limit, and lets every scan
+    /// for a waiting record end at once in the common case of none.
+    uint32_t            waiting_count_ = 0u;
     /// A pair found no record since the last complete rescan.
     bool turned_away_ = false;
     /// A record was dissolved or a waiting pair bound since the last complete rescan.

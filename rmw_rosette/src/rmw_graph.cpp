@@ -13,11 +13,11 @@
  * (EndpointMatchTable::count()). Which ROS node owns an endpoint, and which
  * nodes exist at all, is carried only by the rmw_dds_common
  * ParticipantEntitiesInfo messages each participant publishes on
- * `ros_discovery_info`; queries that need node names return
- * RMW_RET_UNSUPPORTED, because this participant publishes that topic but
- * does not read it. Topic and service listings need names the table does not
- * keep: a hosted build answers them from the GraphCache (rmw_graph_names.cpp),
- * and a build without the cache returns RMW_RET_UNSUPPORTED here.
+ * `ros_discovery_info`. Topic, service, and node listings need names the
+ * table does not keep: a hosted build answers them from the GraphCache
+ * (rmw_graph_names.cpp, rmw_graph_node_names.cpp, rmw_graph_endpoint_info.cpp),
+ * and a build without the cache returns RMW_RET_UNSUPPORTED here for every
+ * listing, per-node query, and per-topic endpoint query.
  *
  * Every query takes the context lock: the tables it reads are updated by
  * the thread driving the participant.
@@ -137,7 +137,6 @@ rmw_ret_t rmw_get_service_names_and_types(const rmw_node_t* node, rcutils_alloca
     (void)service_names_and_types;
     return RMW_RET_UNSUPPORTED;
 }
-#endif  // !RMW_ROSETTE_GRAPH_CACHE
 
 /// @brief Returns RMW_RET_UNSUPPORTED (see the file comment).
 rmw_ret_t rmw_get_node_names(const rmw_node_t* node, rcutils_string_array_t* node_names,
@@ -146,6 +145,7 @@ rmw_ret_t rmw_get_node_names(const rmw_node_t* node, rcutils_string_array_t* nod
     RMW_SET_ERROR_MSG("rmw_rosette: rmw_get_node_names not implemented");
     return RMW_RET_UNSUPPORTED;
 }
+#endif  // !RMW_ROSETTE_GRAPH_CACHE
 
 /// @brief Counts publishers on a ROS topic across the graph; see count_endpoints().
 rmw_ret_t rmw_count_publishers(const rmw_node_t* node, const char* topic_name, size_t* count) {
@@ -175,6 +175,7 @@ rmw_ret_t rmw_count_services(const rmw_node_t* node, const char* service_name, s
 }
 #endif
 
+#if !RMW_ROSETTE_GRAPH_CACHE
 /// @brief Returns RMW_RET_UNSUPPORTED (see the file comment).
 rmw_ret_t rmw_get_node_names_with_enclaves(const rmw_node_t* node,
                                            rcutils_string_array_t* node_names,
@@ -244,5 +245,6 @@ rmw_ret_t rmw_get_subscriptions_info_by_topic(const rmw_node_t* node,
     (void)node; (void)allocator; (void)topic_name; (void)no_mangle; (void)subscriptions_info;
     return RMW_RET_UNSUPPORTED;
 }
+#endif  // !RMW_ROSETTE_GRAPH_CACHE
 
 }  // extern "C"

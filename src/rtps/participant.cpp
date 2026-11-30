@@ -294,6 +294,7 @@ StatefulReader* RTPSParticipant::create_reader(
     rd.durabilityKind  = cfg.durability;
     rd.topicKind       = cfg.topicKind;
     rd.userData = cfg.userData;
+    rd.ignoresLocalWriters = cfg.ignoresLocalWriters;
     rd.unicastLocatorCount =
         append_default_unicast_locators(rd.unicastLocatorList,
                                         RTPS_MAX_LOCATORS_PER_PARTICIPANT);
