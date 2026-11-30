@@ -2,7 +2,9 @@
 
 rmw_rosette speaks the OMG wire contracts (DDSI-RTPS, DDS-RPC) by default. A stock ROS 2 middleware that departs
 from them gets its dialect here, one module per departure, selected by the peer's SPDP vendor ID
-(`RTPSParticipant::peer_vendor_id()`). Headers live in `include/rmw_rosette/compat/`.
+(`RTPSParticipant::peer_vendor_id()`). Headers live in `include/rmw_rosette/compat/`. `service_dialect.cpp` is the
+one vendor-to-dialect map for services: a new service departure adds a `ServiceDialect` enumerator and its vendor
+there, and the compiler then points at each switch that must handle it.
 
 | Module                       | Vendor (ID)                  | Departure                                          |
 |------------------------------|------------------------------|----------------------------------------------------|

@@ -35,11 +35,6 @@ void store_le64(uint64_t value, uint8_t* out) noexcept {
 
 }  // namespace
 
-bool is_cyclone_peer(const rtps::RTPSParticipant& participant,
-                     const rtps::GuidPrefix&      prefix) noexcept {
-    return participant.peer_vendor_id(prefix) == rtps::VENDORID_ECLIPSE_CYCLONE;
-}
-
 uint64_t request_writer_key(const rtps::Guid& request_writer) noexcept {
     RequestWriterGuid octets{};
     guid_to_request_writer(request_writer, octets);

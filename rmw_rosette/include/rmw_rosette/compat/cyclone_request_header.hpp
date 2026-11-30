@@ -26,9 +26,8 @@
  * octets, a multiple of the largest CDR alignment, so the message after it
  * encodes exactly as it would at the start of the body.
  *
- * Rosette picks the dialect per peer from the vendor ID the peer's
- * participant announced in SPDP: Eclipse Cyclone DDS speaks this one, every
- * other vendor the DDS-RPC one. A rosette client uses
+ * A peer speaks this dialect when service_dialect_of() says
+ * ServiceDialect::Cyclone (compat/service_dialect.hpp). A rosette client uses
  * request_writer_key() of its request writer as its `client_id`, and the
  * request writer's next sequence number as `sequence`, so `sequence_id`
  * means the same in both dialects. A rosette reply to a Cyclone client also
@@ -77,16 +76,6 @@ struct CycloneRequestHeader {
     uint64_t client_id = 0;
     int64_t  sequence = 0;
 };
-
-/**
- * @brief Whether a remote participant speaks the Cyclone service dialect.
- *
- * @param[in] participant This context's participant.
- * @param[in] prefix      GUID prefix of the remote endpoint's participant.
- * @return `true` when the participant announced VENDORID_ECLIPSE_CYCLONE in SPDP.
- */
-bool is_cyclone_peer(const rosette::rtps::RTPSParticipant& participant,
-                     const rosette::rtps::GuidPrefix&      prefix) noexcept;
 
 /**
  * @brief A 64-bit key naming one request writer: FNV-1a over its 16 GUID octets.

@@ -23,6 +23,7 @@
 
 #include "rmw_rosette/argument_checks.hpp"
 #include "rmw_rosette/compat/cyclone_request_header.hpp"
+#include "rmw_rosette/compat/service_dialect.hpp"
 #include "rmw_rosette/guid.hpp"
 #include "rmw_rosette/identifier.h"
 #include "rmw_rosette/message_codec.hpp"
@@ -56,9 +57,13 @@ ServiceSlot* slot_from(rmw_service_t* service) noexcept {
     return reinterpret_cast<ServiceSlot*>(service);
 }
 
-/// Request-reader callback: buffers the request with its writer GUID and SN.
+/// Request-reader callback: buffers the request with its writer GUID, SN,
+/// and dialect. The dialect is read now, because the client's participant may
+/// leave before rmw_take_request(), and then its vendor is no longer known.
 void on_request(const rtps::CacheChange& change, void* user_data) noexcept {
-    static_cast<rmw_rosette::Service*>(user_data)->requests.push(change);
+    auto* impl = static_cast<rmw_rosette::Service*>(user_data);
+    impl->requests.push(change, rmw_rosette::service_dialect_of(*impl->node->context->participant,
+                                                                change.writerGuid.prefix));
 }
 
 /**
@@ -220,8 +225,11 @@ rmw_ret_t rmw_destroy_service(rmw_node_t* node, rmw_service_t* service) {
  * - Correct means: from a DDS-RPC client, `request_id` equals the {writer
  *   GUID, SN} of the DATA that carried the request; from a Cyclone client,
  *   the message decodes from after the 16-octet header and `request_id`
- *   packs that header's client id and sequence.
- * - Covered by: tests/ros2 service interop against rmw_cyclonedds_cpp.
+ *   packs that header's client id and sequence, even when the client's
+ *   participant has left between receipt and take.
+ * - Covered by: CycloneRequester.TakesARequestWhoseClientHasLeft
+ *   (rmw_rosette/test/test_cyclone_request_header.cpp); tests/ros2 service
+ *   interop against rmw_cyclonedds_cpp.
  *
  * References:
  * - rmw/rmw.h (Humble), `rmw_take_request`
@@ -244,10 +252,9 @@ rmw_ret_t rmw_take_request(const rmw_service_t* service, rmw_service_info_t* req
         return RMW_RET_OK;
     }
 
-    const bool from_cyclone =
-        rmw_rosette::is_cyclone_peer(*impl->node->context->participant, change.writer_guid.prefix);
+    const bool from_cyclone = change.dialect == rmw_rosette::ServiceDialect::Cyclone;
     rmw_rosette::CycloneRequestHeader cyclone{};
-    const uint32_t header_size = from_cyclone ? rmw_rosette::kCycloneRequestHeaderSize : 0u;
+    const uint32_t header_size = rmw_rosette::service_header_size(change.dialect);
     if ((from_cyclone
          && !rmw_rosette::read_cyclone_request_header(change.payload.data, change.payload.size,
                                                       cyclone))

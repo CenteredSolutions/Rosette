@@ -11,9 +11,10 @@
  *   serialize_top_level() writes it yields its header and message; a body
  *   encoded with a reserved header carries the message exactly as without
  *   one; a packed Cyclone request identity names its request writer while
- *   that writer is matched and nothing once it is removed; a service's two
- *   endpoints announce one `serviceid=` USER_DATA string in the form
- *   csid_to_string() writes.
+ *   that writer is matched and nothing once it is removed; a request from a
+ *   Cyclone client decodes as Cyclone even when that client's participant
+ *   leaves before the take; a service's two endpoints announce one
+ *   `serviceid=` USER_DATA string in the form csid_to_string() writes.
  *
  * References:
  * - rmw_cyclonedds_cpp 1.3.5 serdata.hpp (cdds_request_header_t),
@@ -32,8 +33,12 @@
 
 #include "rmw_rosette/compat/cyclone_request_header.hpp"
 #include "rmw_rosette/compat/cyclone_service_user_data.hpp"
+#include "rmw_rosette/compat/service_dialect.hpp"
 #include "rmw_rosette/message_codec.hpp"
 #include "rmw_rosette/types.hpp"
+#include "rosette/rtps/message_parser.hpp"
+#include "rosette/rtps/participant.hpp"
+#include "rosette/rtps/spdp.hpp"
 
 #include <cstring>
 #include <vector>
@@ -197,6 +202,105 @@ TEST_F(CycloneRequester, NamesItsWriterOnlyWhileMatched) {
 
     impl().request_reader->matched_writer_remove(writer);
     EXPECT_FALSE(rmw_rosette::find_cyclone_requester(*impl().request_reader, id, header, found));
+}
+
+/// Builds the SPDP announcement of an Eclipse Cyclone DDS participant.
+std::vector<rtps::Octet> cyclone_spdp_payload(const rtps::GuidPrefix& prefix,
+                                              const rtps::Locator&    metatraffic) {
+    rtps::Octet   buf[256] = {};
+    uint32_t      off = 0;
+    const uint8_t encapsulation[4] = {0x00, 0x03, 0x00, 0x00};  // PL_CDR_LE
+    std::memcpy(buf, encapsulation, sizeof(encapsulation));
+    off += sizeof(encapsulation);
+
+    rtps::Octet guid[16] = {};
+    std::memcpy(guid, prefix.value, 12u);
+    guid[14] = 0x01u;
+    guid[15] = 0xc1u;
+    const rtps::Octet version[2] = {rtps::PROTOCOLVERSION_2_5.major,
+                                    rtps::PROTOCOLVERSION_2_5.minor};
+    const uint32_t    lease[2] = {20u, 0u};
+    const uint32_t    builtin = rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_PARTICIPANT_ANNOUNCER
+                             | rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_PARTICIPANT_DETECTOR
+                             | rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_PUBLICATIONS_ANNOUNCER
+                             | rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_PUBLICATIONS_DETECTOR
+                             | rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_SUBSCRIPTIONS_ANNOUNCER
+                             | rtps::builtin_endpoint::DISC_BUILTIN_ENDPOINT_SUBSCRIPTIONS_DETECTOR;
+    EXPECT_TRUE(
+        rtps::plcdr_write_param(buf, sizeof(buf), off, rtps::pid::PARTICIPANT_GUID, guid, 16u));
+    EXPECT_TRUE(
+        rtps::plcdr_write_param(buf, sizeof(buf), off, rtps::pid::PROTOCOL_VERSION, version, 2u));
+    EXPECT_TRUE(rtps::plcdr_write_param(buf, sizeof(buf), off, rtps::pid::VENDOR_ID,
+                                        rtps::VENDORID_ECLIPSE_CYCLONE.vendorId, 2u));
+    EXPECT_TRUE(rtps::plcdr_write_param(buf, sizeof(buf), off,
+                                        rtps::pid::PARTICIPANT_LEASE_DURATION, lease, 8u));
+    EXPECT_TRUE(rtps::plcdr_write_param(buf, sizeof(buf), off,
+                                        rtps::pid::METATRAFFIC_UNICAST_LOCATOR, &metatraffic, 24u));
+    EXPECT_TRUE(rtps::plcdr_write_param(buf, sizeof(buf), off, rtps::pid::BUILTIN_ENDPOINT_SET,
+                                        &builtin, 4u));
+    EXPECT_TRUE(rtps::plcdr_write_sentinel(buf, sizeof(buf), off));
+    return std::vector<rtps::Octet>(buf, buf + off);
+}
+
+// A Cyclone client whose participant leaves after its request arrives but
+// before the take: the request still decodes past the Cyclone header, rather
+// than the header being read as message data.
+TEST_F(CycloneRequester, TakesARequestWhoseClientHasLeft) {
+    rtps::Guid writer{};
+    for (uint8_t i = 0; i < 12; ++i) {
+        writer.prefix.value[i] = static_cast<uint8_t>(0xc0 + i);
+    }
+
+    writer.entityId = {{0x00, 0x00, 0x12}, 0x03};
+    // CDR_LE, client id 0x1122334455667788, sequence 7, SetBool_Request{data: true}.
+    const uint8_t request[] = {0x00, 0x01, 0x00, 0x00, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22,
+                               0x11, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+
+    {
+        rosette::platform::LockGuard   guard(impl().node->context->driver->mutex());
+        rtps::RTPSParticipant&         participant = *impl().node->context->participant;
+        // An unused loopback port, so the SEDP this discovery sends reaches no one.
+        const rtps::Locator            locator = rtps::make_udpv4_locator(0x7f000001u, 7999);
+        const std::vector<rtps::Octet> spdp = cyclone_spdp_payload(writer.prefix, locator);
+        ASSERT_NE(participant.spdp_reader().on_data(writer.prefix, spdp.data(),
+                                                    static_cast<uint32_t>(spdp.size()),
+                                                    rosette::platform::monotonic_ms()),
+                  nullptr);
+        ASSERT_EQ(rmw_rosette::service_dialect_of(participant, writer.prefix),
+                  rmw_rosette::ServiceDialect::Cyclone);
+        ASSERT_TRUE(impl().request_reader->matched_writer_add(writer, &locator, 1u));
+
+        rtps::ParseContext ctx{};
+        ctx.senderGuidPrefix = writer.prefix;
+        ctx.senderVendorId = rtps::VENDORID_ECLIPSE_CYCLONE;
+        rtps::ParsedData data{};
+        data.readerId = impl().request_reader->guid().entityId;
+        data.writerId = writer.entityId;
+        data.writerSN = rtps::SequenceNumber::from_int64(1);
+        data.dataFlag = true;
+        data.serializedPayload = request;
+        data.serializedPayloadSize = sizeof(request);
+        impl().request_reader->on_data(ctx, data);
+
+        ASSERT_TRUE(participant.spdp_reader().remove_peer(writer.prefix));
+        ASSERT_EQ(rmw_rosette::service_dialect_of(participant, writer.prefix),
+                  rmw_rosette::ServiceDialect::DdsRpc);
+    }
+
+    std_srvs__srv__SetBool_Request req{};
+    std_srvs__srv__SetBool_Request__init(&req);
+    rmw_service_info_t info{};
+    bool               taken = false;
+    ASSERT_EQ(rmw_take_request(service_, &info, &req, &taken), RMW_RET_OK);
+    ASSERT_TRUE(taken);
+    EXPECT_TRUE(req.data);
+    EXPECT_EQ(info.request_id.sequence_number, 7);
+    rmw_request_id_t expected{};
+    rmw_rosette::cyclone_request_to_request_id({0x1122334455667788ull, 7}, writer, expected);
+    EXPECT_EQ(std::memcmp(info.request_id.writer_guid, expected.writer_guid,
+                          sizeof(expected.writer_guid)),
+              0);
+    std_srvs__srv__SetBool_Request__fini(&req);
 }
 
 // A service announces one `serviceid=` string, naming its own participant, on
