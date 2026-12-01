@@ -12,7 +12,8 @@
  * ChangeRing: a retained reference to the change's pool buffer (no copy, so a
  * reassembled 64 KiB sample costs no more than a small one) plus the metadata
  * a take needs (the writer GUID and sequence number that identify a service
- * request, and the related sample identity that correlates a service reply).
+ * request, the related sample identity that correlates a service reply, and
+ * the service dialect the sender speaks).
  *
  * A ring is the rmw entity's reader history, so it keeps exactly the
  * KEEP_LAST depth the entity reports through its actual QoS (effective_qos()
@@ -29,6 +30,7 @@
 #pragma once
 
 #include "rmw_rosette/capacity.hpp"
+#include "rmw_rosette/compat/service_dialect.hpp"
 #include "rosette/rtps/buf_pool.hpp"
 #include "rosette/rtps/history_cache.hpp"
 #include "rosette/rtps/types.hpp"
@@ -43,7 +45,10 @@ struct PendingChange {
     rosette::rtps::Guid           writer_guid = rosette::rtps::GUID_UNKNOWN;
     rosette::rtps::SequenceNumber sequence_number = rosette::rtps::SEQUENCENUMBER_UNKNOWN;
     rosette::rtps::Timestamp      source_timestamp = rosette::rtps::TIME_ZERO;
-    bool                 has_related_sample_identity = false;
+    bool                          has_related_sample_identity = false;
+    /// The service dialect of the sender (compat/service_dialect.hpp),
+    /// decided on receipt while its SPDP vendor ID is still known.
+    ServiceDialect                dialect = ServiceDialect::DdsRpc;
     rosette::rtps::SampleIdentity related_sample_identity = {};
 };
 
@@ -61,8 +66,10 @@ public:
      * returns samples and never instance state, and a disposal or
      * unregistration (NOT_ALIVE, often without payload) is not a message.
      *
-     * @param[in] change Change delivered by the RTPS reader; its payload
-     *   buffer is retained, the rest is copied.
+     * @param[in] change       Change delivered by the RTPS reader; its
+     *   payload buffer is retained, the rest is copied.
+     * @param[in] dialect      The sender's service dialect; pop() returns
+     *   it as PendingChange::dialect. Topic samples keep the default.
      * @return `true` when the change was stored; `false` for a NOT_ALIVE
      *   change or an empty payload.
      *
@@ -74,16 +81,21 @@ public:
      * References:
      * - OMG DDS 1.4 §2.2.3.18 (HISTORY KEEP_LAST)
      */
-    bool push(const rosette::rtps::CacheChange& change) noexcept {
+    bool push(const rosette::rtps::CacheChange& change,
+              ServiceDialect                    dialect = ServiceDialect::DdsRpc) noexcept {
         if (change.kind != rosette::rtps::ChangeKind::ALIVE) {
             return false;
         }
 
-        if (!change.payload.valid() || change.payload.size == 0) return false;
+        if (!change.payload.valid() || change.payload.size == 0) {
+            return false;
+        }
+
         if (count_ == depth_) {
             slots_[tail()].payload.reset();
             --count_;
         }
+
         PendingChange& slot = slots_[head_];
         // Share the reader's pool buffer: a new reference, released when the
         // slot is taken or overwritten.
@@ -97,6 +109,7 @@ public:
         slot.sequence_number = change.sequenceNumber;
         slot.source_timestamp = change.sourceTimestamp;
         slot.has_related_sample_identity = change.inlineQos.hasRelatedSampleIdentity;
+        slot.dialect = dialect;
         slot.related_sample_identity = change.inlineQos.relatedSampleIdentity;
         head_ = (head_ + 1u) % RMW_ROSETTE_MAX_PENDING_CHANGES;
         ++count_;
@@ -110,13 +123,17 @@ public:
      * @return `true` when a change was removed.
      */
     bool pop(PendingChange& out) noexcept {
-        if (count_ == 0u) return false;
+        if (count_ == 0u) {
+            return false;
+        }
+
         const uint32_t tail = this->tail();
         out.payload = static_cast<rosette::rtps::BufRef&&>(slots_[tail].payload);
         out.writer_guid = slots_[tail].writer_guid;
         out.sequence_number = slots_[tail].sequence_number;
         out.source_timestamp = slots_[tail].source_timestamp;
         out.has_related_sample_identity = slots_[tail].has_related_sample_identity;
+        out.dialect = slots_[tail].dialect;
         out.related_sample_identity = slots_[tail].related_sample_identity;
         --count_;
         return true;

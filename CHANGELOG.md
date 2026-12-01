@@ -25,6 +25,18 @@ version may change the public API.
   `RMW_ROSETTE_HEAP_SAMPLES` controls this and is off
   for firmware. A NACK_FRAG on a host can name any fragment of a sample.
 
+### Fixed
+
+- Services and clients interoperate with stock `rmw_cyclonedds_cpp`, on firmware
+  and on hosts. Cyclone DDS carries a request's identity in a header at the front
+  of the payload, not in the DDS-RPC related sample identity, so `rmw_rosette`
+  picks the format for each remote participant from the vendor ID it announces
+  in SPDP. Requests and replies decode in the format of the participant that sent
+  them, even after that participant has left. Clients and services announce the
+  `clientid` and `serviceid` USER_DATA that `rmw_cyclonedds_cpp` pairs service
+  endpoints by, so a Cyclone client sees a Rosette service as available and a
+  Cyclone service replies to a Rosette client.
+
 ## [0.1.0] - 2026-11-02
 
 First public release, under the Apache License 2.0.
