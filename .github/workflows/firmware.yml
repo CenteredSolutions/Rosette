@@ -50,6 +50,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+          # micro_ros_setup's create_firmware_ws.sh installs its build tools
+          # with rosdep, which needs an updated index.
+          rosdep update --rosdistro humble
 
       - name: Month
         id: month
