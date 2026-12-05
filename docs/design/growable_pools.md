@@ -239,7 +239,7 @@ increment fixed to the initial size so every block decodes the same way:
 | Setting | Meaning |
 |---|---|
 | `RMW_ROSETTE_<TABLE>` | the static block; also the size of each grown block, so it must be a power of two when the budget exceeds it |
-| `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold |
+| `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold; a whole number of blocks, so the last block cannot hand out slots past it |
 
 Firmware sets the budget equal to the static size, which may then be any
 count. The capacity table in
