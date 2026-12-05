@@ -31,7 +31,8 @@ is right, because the graph size is known only at runtime.
 
 Full-capacity scans have the same flaw: `SpdpReader` walks all
 `RTPS_MAX_KNOWN_PEERS` slots (`spdp.hpp`), so a larger static table also costs
-CPU when it is empty.
+CPU when it is empty. A table that grows walks only the blocks it has
+allocated, which follow the largest graph it has seen.
 
 ## Goals
 
@@ -44,7 +45,7 @@ CPU when it is empty.
 - Running out of memory or budget takes the path that table takes today when
   full (dropping, parking, displacement, or refusal, and a warning), not a new
   error path.
-- Scans cost what is live, not what could be.
+- Scans walk the blocks a table has allocated, not its budget.
 
 ## Handles
 
@@ -98,7 +99,7 @@ table is depends on one question: does any other structure hold its handles?
 | Reader and writer proxies | local endpoints (`ProxyIndex`) | fixed |
 
 Moving a fixed entry would leave every holder pointing at the wrong one, so a
-fixed table gets its dense scans from a separate list instead.
+fixed table leaves holes where entries were released, and its scans skip them.
 
 ### Moving tables
 
@@ -116,30 +117,26 @@ never has a hole, so its blocks drain from the top on their own.
 
 ### Fixed tables
 
-Entries stay at their handles, and a free list threaded through each block
-supplies new ones. Beside the entries, the table keeps a live list: a moving
-table of handles, `[0, count)`. Each entry stores its position in that list,
-so release is O(1):
+Entries stay at their handles. Each entry carries the `alive` flag it has
+today, and each block counts its live entries. Release clears the flag and
+decrements the count; nothing moves, so a visitor may release the entry it is
+visiting and the scan goes on to the next slot.
 
 ```text
- release(h):   p = entry(h).pos
-               live[p] = live[--count]       last handle fills the hole
-               entry(live[p]).pos = p
-               push h on its block's free list
-
- scan:         for (p = count; p-- > 0;) visit(entry(live[p]))
+ scan:   for each allocated block b:
+             for each slot s in b:
+                 if (entry(b, s).alive) visit(entry(b, s))
 ```
 
-The scan runs downward for the same reason a moving table's does: when the
-visitor releases `live[p]`, the handle moved into position `p` came from
-`count - 1`, which the scan has passed. Every other live entry is still
-visited once, with no result for the visitor to report.
+A scan skips empty slots, as the plain arrays do today, at the same cost per
+slot. An index of the live entries (a sparse set, Briggs and Torczon 1993)
+would let a scan visit only those, at 2 octets per entry. On the
+W5100S-EVB-Pico2 with 96 known peers it saved at most 0.12 percentage points
+of CPU and about 3% of a receive pass's time (686 to 674 µs) under a
+90-participant graph, left the longest passes unchanged, and made a lookup
+among 3 peers slower (190 to 415 cycles), so fixed tables keep the flag.
 
-This is the sparse-set layout (Briggs and Torczon 1993). It costs a handle in
-the live list and a position in the entry: 2 octets per entry on a one-octet
-table and 4 on a 16-bit one, which is 12% of a 16-octet origin.
-
-Allocation takes a slot from the lowest-numbered block that has one. Packing
+Allocation takes a free slot from the lowest-numbered block that has one. Packing
 entries low lets the high blocks drain, the rule the slab allocator follows
 when it prefers partial slabs (Bonwick 1994). Allocations are discovery
 events, a few per second at most, so walking the per-block live counts (at
@@ -149,8 +146,7 @@ freed memory. Block 0 is never freed.
 
 ### When the table is full
 
-1. If the table is under budget, `malloc` one block and take a slot. A fixed
-   table's live list grows with it, as a moving table.
+1. If the table is under budget, `malloc` one block and take a slot.
 2. Otherwise, or if `malloc` returns null, report the table full. Each caller
    takes the path it takes today when that table is full:
 
@@ -186,15 +182,14 @@ a later grow fails.
 
 ## Scans
 
-Every scan is a dense walk of `count` entries: a moving table walks its
-entries, and a fixed table walks its live list. Loops of the form
+A moving table walks its `count` entries. A fixed table walks the slots of
+its allocated blocks and skips the empty ones. Loops of the form
 `for (i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i)` become a range over the table, so
-a 5-peer graph visits 5 entries, not 128 slots.
+on a host a 5-peer graph walks one block, not 128 slots.
 
-On firmware the moving tables are dense for free. The live list of a fixed
-table costs 2 octets per entry, 192 B for 96 known peers, and turns a 96-slot
-SPDP scan into a walk of the peers present. Whether firmware takes that trade
-is a measured choice on the board benches, not part of this design's goals.
+Each block's scan indexes from the block's base pointer held in a local. At
+`-Os` on a Cortex-M0+ a one-block table then compiles to the same loop as a
+plain array, 8 cycles per empty slot, and a grown table costs 10.
 
 ## Threads
 
@@ -284,10 +279,8 @@ table. Measured with `arm-none-eabi-size` on
 
 | Configuration | text | bss |
 |---|---:|---:|
-| One block (the firmware mode) | +40 | 0 |
-| One block, live list | +384 | +192 |
-| Static block of 32, budget 96 | +528 | −4,592 |
-| Static block of 32, budget 96, live list | +848 | −4,464 |
+| One block (the firmware mode) | +16 | 0 |
+| Static block of 32, budget 96 | +512 | −4,592 |
 
 On an RP2040 + W5100S board running a 91-participant soak for 300 s, the
 32-entry build grew two blocks within 10 s of the graph starting (heap
@@ -317,11 +310,9 @@ firmware keeps one block: a board is still sized for its worst case.
   already kept, and never frees block 0.
 - After any sequence of inserts and releases, a scan visits each live entry
   exactly once, and a fixed entry's handle names it until it is released.
-- Releasing the entry under a scan, in either kind of table, still visits
-  every other live entry once.
-- Releasing the entry under a scan, from inside the visitor, visits every
-  other live entry exactly once: release A from `[A, B, C]` mid-scan, and B
-  and C are each visited once.
+- Releasing the entry under a scan, from inside the visitor, in either kind of
+  table, visits every other live entry exactly once: release A from
+  `[A, B, C]` mid-scan, and B and C are each visited once.
 - With `malloc` made to fail, each table takes its row of the table under
   "When the table is full": a new known participant is dropped with one
   warning and admitted after a lease expiry frees a record; a new active
@@ -337,8 +328,7 @@ firmware keeps one block: a board is still sized for its worst case.
 ## References
 
 - P. Briggs and L. Torczon, "An Efficient Representation for Sparse Sets",
-  ACM LOPLAS 2(1-4), 1993 (dense list with a back index, O(1) insert and
-  delete).
+  ACM LOPLAS 2(1-4), 1993 (the live index fixed tables leave out).
 - J. Bonwick, "The Slab Allocator: An Object-Caching Kernel Memory
   Allocator", USENIX Summer 1994, §3 (slab layout, reclaiming empty slabs).
 - eProsima Fast DDS, `RTPSParticipantAllocationAttributes` and
