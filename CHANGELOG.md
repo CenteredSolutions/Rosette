@@ -24,6 +24,11 @@ version may change the public API.
   `RMW_ROSETTE_HEAP_BUDGET` (64 MiB, half each for written and received samples).
   `RMW_ROSETTE_HEAP_SAMPLES` controls this and is off
   for firmware. A NACK_FRAG on a host can name any fragment of a sample.
+- The SPDP known-peer table can grow at runtime: `RTPS_KNOWN_PEERS_BLOCK` records
+  are static, and further blocks of that size come from the heap as participants
+  join, up to `RTPS_MAX_KNOWN_PEERS`. The block defaults to the whole budget, so
+  firmware keeps one static table of exactly its configured size and never
+  allocates. A smaller block must be a power of two that divides the budget.
 
 ### Fixed
 

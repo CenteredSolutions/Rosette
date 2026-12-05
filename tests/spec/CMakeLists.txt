@@ -141,11 +141,12 @@ add_test(
     COMMAND fragment_assembler_spec_tests --emit-pass-json ${FRAGMENT_ASSEMBLER_PASSED_JSON}
 )
 
-add_executable(spdp_spec_tests
+set(SPDP_SPEC_TEST_SOURCES
     src/spdp_spec_tests.cpp
     src/spec_test_common.cpp
     src/spec_spdp_test_registry.cpp
     src/test_spdp_8_5_3_behavior.cpp
+    src/test_spdp_8_5_3_known_peer_table.cpp
     src/test_spdp_8_5_3_locator_ranking.cpp
     src/test_spdp_8_5_3_peer_records.cpp
     src/test_spdp_9_6_1_locators.cpp
@@ -157,22 +158,34 @@ add_executable(spdp_spec_tests
     ../../src/rtps/buf_pool.cpp
 )
 
-target_include_directories(spdp_spec_tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../..
+# The SPDP suite runs twice: with the known-peer table in one static block,
+# as firmware builds it, and in blocks of 4 so it grows on the heap past its
+# first block, as hosts build it.
+foreach(_spdp_variant IN ITEMS spdp spdp_growth)
+    add_executable(${_spdp_variant}_spec_tests ${SPDP_SPEC_TEST_SOURCES})
+
+    target_include_directories(${_spdp_variant}_spec_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../..
+    )
+
+    target_compile_definitions(${_spdp_variant}_spec_tests PRIVATE
+        RTPS_LOG_LEVEL=0
+    )
+
+    add_test(
+        NAME ${_spdp_variant}_spec_conformance
+        COMMAND ${_spdp_variant}_spec_tests
+                --emit-pass-json ${CMAKE_CURRENT_BINARY_DIR}/${_spdp_variant}_passed.json
+    )
+endforeach()
+
+target_compile_definitions(spdp_growth_spec_tests PRIVATE
+    RTPS_MAX_KNOWN_PEERS=8
+    RTPS_KNOWN_PEERS_BLOCK=4
 )
 
-target_compile_definitions(spdp_spec_tests PRIVATE
-    RTPS_LOG_LEVEL=0
-)
-
-set(SPDP_PASSED_JSON
-    ${CMAKE_CURRENT_BINARY_DIR}/spdp_passed.json)
-
-add_test(
-    NAME spdp_spec_conformance
-    COMMAND spdp_spec_tests --emit-pass-json ${SPDP_PASSED_JSON}
-)
+set(SPDP_PASSED_JSON ${CMAKE_CURRENT_BINARY_DIR}/spdp_passed.json)
 
 # Built twice: sedp_spec_tests_rebuild runs every SEDP writer test with
 # announcements rebuilt for each send (RTPS_SEDP_REBUILD_ANNOUNCEMENTS, the
