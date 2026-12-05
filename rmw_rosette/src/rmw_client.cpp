@@ -8,14 +8,25 @@
  * A client is a writer on the request topic and a reader on the reply topic
  * (service_endpoints.hpp). Each request carries PID_RELATED_SAMPLE_IDENTITY
  * naming this client's reply reader, the convention rmw_fastrtps_cpp servers
- * expect. Every server reply goes to every client of the service; this client
- * keeps only those whose related sample identity names its request writer or
- * its reply reader, and reports the related sequence number, which
- * rmw_send_request() returned as the request's sequence id, so rcl can pair
- * reply with request.
+ * expect. Every server reply goes to every client of the service, and this
+ * client keeps only the replies to its own requests. A server speaks one of
+ * two dialects (compat/cyclone_request_header.hpp), chosen by its vendor:
+ *
+ * | Server vendor       | Request adds                      | A reply is this client's when  |
+ * |---------------------|-----------------------------------|--------------------------------|
+ * | Eclipse Cyclone DDS | header {request_writer_key(), SN} | its header names that key      |
+ * | any other (DDS-RPC) | nothing more                      | its related sample identity    |
+ * |                     |                                   | names the request writer or    |
+ * |                     |                                   | the reply reader               |
+ *
+ * Either way the reply reports the request's sequence number, which
+ * rmw_send_request() returned as its sequence id, so rcl can pair reply
+ * with request.
  */
 
 #include "rmw_rosette/argument_checks.hpp"
+#include "rmw_rosette/compat/cyclone_request_header.hpp"
+#include "rmw_rosette/compat/service_dialect.hpp"
 #include "rmw_rosette/guid.hpp"
 #include "rmw_rosette/identifier.h"
 #include "rmw_rosette/message_codec.hpp"
@@ -51,20 +62,94 @@ ClientSlot* slot_from(rmw_client_t* client) noexcept {
 }
 
 /// Reply-reader callback: buffers only replies correlated with this client,
-/// so rmw_wait() wakes only for this client's replies. A server names the
-/// request either by the request writer's GUID or, when the request carried
-/// one, by the client's reply-reader GUID (rmw_fastrtps_cpp servers do the
-/// latter), so both identify this client.
+/// so rmw_wait() wakes only for this client's replies. A DDS-RPC server names
+/// the request either by the request writer's GUID or, when the request
+/// carried one, by the client's reply-reader GUID (rmw_fastrtps_cpp servers
+/// do the latter), so both identify this client. The dialect is buffered with
+/// the reply, because the server's participant may leave before
+/// rmw_take_response(), and then its vendor is no longer known.
 void on_reply(const rtps::CacheChange& change, void* user_data) noexcept {
     auto* impl = static_cast<rmw_rosette::Client*>(user_data);
-    if (!impl->request_writer || !impl->reply_reader ||
-        !change.inlineQos.hasRelatedSampleIdentity) {
+    if (!impl->request_writer || !impl->reply_reader) {
         return;
     }
 
-    const rtps::Guid& target = change.inlineQos.relatedSampleIdentity.writerGuid;
-    if (target != impl->request_writer->guid() && target != impl->reply_reader->guid()) return;
-    impl->replies.push(change);
+    const rmw_rosette::ServiceDialect dialect = rmw_rosette::service_dialect_of(
+        *impl->node->context->participant, change.writerGuid.prefix);
+    if (dialect == rmw_rosette::ServiceDialect::Cyclone) {
+        rmw_rosette::CycloneRequestHeader header{};
+        if (change.inlineQos.hasRelatedSampleIdentity
+            || !rmw_rosette::read_cyclone_request_header(change.payload.data, change.payload.size,
+                                                         header)
+            || header.client_id != rmw_rosette::request_writer_key(impl->request_writer->guid())) {
+            return;
+        }
+    } else {
+        const rtps::Guid& target = change.inlineQos.relatedSampleIdentity.writerGuid;
+        if (!change.inlineQos.hasRelatedSampleIdentity
+            || (target != impl->request_writer->guid() && target != impl->reply_reader->guid())) {
+            return;
+        }
+    }
+
+    impl->replies.push(change, dialect);
+}
+
+/// The dialect of the servers the request writer has matched: Cyclone when
+/// any matched request reader is Cyclone's, DDS-RPC otherwise (and with none).
+/// The caller holds the context lock.
+rmw_rosette::ServiceDialect matched_server_dialect(
+    const rmw_rosette::Client& impl, const rtps::RTPSParticipant& participant) noexcept {
+    const bool any_cyclone =
+        impl.request_writer->any_matched_reader([&participant](const rtps::Guid& reader) {
+            return rmw_rosette::service_dialect_of(participant, reader.prefix)
+                   == rmw_rosette::ServiceDialect::Cyclone;
+        });
+    return any_cyclone ? rmw_rosette::ServiceDialect::Cyclone : rmw_rosette::ServiceDialect::DdsRpc;
+}
+
+/// How write_request() ended.
+enum class RequestWrite { Written, DialectChanged, Failed };
+
+/**
+ * @brief Writes an encoded request, unless the matched servers' dialect is
+ *   no longer the one it was encoded for.
+ *
+ * Takes the context lock, which also keeps the writer's next sequence number
+ * for this write, so the Cyclone header's sequence is the DATA's.
+ *
+ * @param[in,out] dialect In: the dialect `payload` was encoded for. Out, on
+ *   `DialectChanged`: the dialect the matched servers speak now.
+ * @return `DialectChanged` when a server matched or left while the request
+ *   was encoded, and `payload` is left unwritten for the caller to drop.
+ */
+RequestWrite write_request(rmw_rosette::Context& ctx, rmw_rosette::Client& impl,
+                           rtps::BufRef& payload, rmw_rosette::ServiceDialect& dialect,
+                           rtps::SequenceNumber& sn) {
+    rmw_rosette::ContextUpdateLock    lock(ctx);
+    const rmw_rosette::ServiceDialect matched = matched_server_dialect(impl, *ctx.participant);
+    if (matched != dialect) {
+        dialect = matched;
+        return RequestWrite::DialectChanged;
+    }
+
+    if (dialect == rmw_rosette::ServiceDialect::Cyclone) {
+        rmw_rosette::write_cyclone_request_header(
+            {rmw_rosette::request_writer_key(impl.request_writer->guid()),
+             impl.request_writer->next_sequence_number().to_int64()},
+            payload.data);
+    }
+
+    // Name this client's reply reader, as rmw_fastrtps_cpp clients do; the
+    // sequence number is unknown until the writer assigns it.
+    rtps::InlineQos qos{};
+    qos.hasRelatedSampleIdentity = true;
+    qos.relatedSampleIdentity.writerGuid = impl.reply_reader->guid();
+    qos.relatedSampleIdentity.sequenceNumber = rtps::SEQUENCENUMBER_UNKNOWN;
+    return impl.request_writer->write_async_owned(rtps::ChangeKind::ALIVE,
+                                                  static_cast<rtps::BufRef&&>(payload), qos, &sn)
+               ? RequestWrite::Written
+               : RequestWrite::Failed;
 }
 
 }  // namespace
@@ -179,15 +264,27 @@ rmw_ret_t rmw_destroy_client(rmw_node_t* node, rmw_client_t* client) {
  * @param[out] sequence_id The request DATA's sequence number; the matching
  *   reply's `request_id.sequence_number` equals it.
  * @return `RMW_RET_OK`; `RMW_RET_INVALID_ARGUMENT` for null arguments;
- *   `RMW_RET_ERROR` when encoding or the write fails.
+ *   `RMW_RET_ERROR` when encoding or the write fails, or when the matched
+ *   servers' dialect changes during both of two encodings.
+ *
+ * When the matched server is a Cyclone DDS participant, the body starts
+ * with the Cyclone request header {request_writer_key(), `*sequence_id`}
+ * (compat/cyclone_request_header.hpp). The dialect is the one the matched
+ * servers speak when the request is written; a request writer matched to
+ * servers of both dialects, which ROS 2 does not support for one service,
+ * uses the Cyclone one.
  *
  * Verification:
- * - Correct means: a stock server replies with related sample identity
- *   {this client's request writer GUID, `*sequence_id`}.
+ * - Correct means: a stock rmw_fastrtps_cpp server replies with related
+ *   sample identity {this client's request writer or reply reader GUID,
+ *   `*sequence_id`}; a stock rmw_cyclonedds_cpp server replies with the
+ *   header {request_writer_key(request writer GUID), `*sequence_id`}.
+ * - Covered by: tests/ros2 service interop against both.
  *
  * References:
  * - rmw/rmw.h (Humble), `rmw_send_request`
  * - rmw_fastrtps_shared_cpp (Humble), rmw_request.cpp
+ * - rmw_cyclonedds_cpp (Humble) rmw_node.cpp, rmw_send_request
  */
 rmw_ret_t rmw_send_request(const rmw_client_t* client, const void* ros_request,
                            int64_t* sequence_id) {
@@ -197,29 +294,41 @@ rmw_ret_t rmw_send_request(const rmw_client_t* client, const void* ros_request,
         return checked;
     }
 
-    auto*        impl = static_cast<rmw_rosette::Client*>(client->data);
-    rtps::BufRef payload = rmw_rosette::serialize_for_write(
-        *impl->node->context, impl->request_codec, ros_request, impl->qos.reliability);
-    if (!payload.valid()) {
-        RMW_SET_ERROR_MSG("rmw_rosette: rmw_send_request: serialization failed");
-        return RMW_RET_ERROR;
+    auto*                 impl = static_cast<rmw_rosette::Client*>(client->data);
+    rmw_rosette::Context& ctx = *impl->node->context;
+
+    // serialize_for_write() must run without the context lock, and the
+    // participant can run while it waits for a pool block (or, on a host, on
+    // the pump thread between the two locks), so a server can match or leave
+    // between choosing the dialect and writing. write_request() checks again
+    // and reports the current dialect, and the request is encoded once more.
+    rmw_rosette::ServiceDialect dialect = rmw_rosette::ServiceDialect::DdsRpc;
+    {
+        rmw_rosette::ContextUpdateLock lock(ctx);
+        dialect = matched_server_dialect(*impl, *ctx.participant);
     }
-
-    rmw_rosette::ContextUpdateLock lock(*impl->node->context);
-
-    // Name this client's reply reader, as rmw_fastrtps_cpp clients do; the
-    // sequence number is unknown until the writer assigns it.
-    rtps::InlineQos qos{};
-    qos.hasRelatedSampleIdentity = true;
-    qos.relatedSampleIdentity.writerGuid = impl->reply_reader->guid();
-    qos.relatedSampleIdentity.sequenceNumber = rtps::SEQUENCENUMBER_UNKNOWN;
 
     rtps::SequenceNumber sn = rtps::SEQUENCENUMBER_UNKNOWN;
-    if (!impl->request_writer->write_async_owned(rtps::ChangeKind::ALIVE,
-                                                 static_cast<rtps::BufRef&&>(payload), qos, &sn)) {
-        RMW_SET_ERROR_MSG("rmw_rosette: rmw_send_request: write failed");
+    RequestWrite         result = RequestWrite::DialectChanged;
+    for (int attempt = 0; attempt < 2 && result == RequestWrite::DialectChanged; ++attempt) {
+        rtps::BufRef payload = rmw_rosette::serialize_for_write(
+            ctx, impl->request_codec, ros_request, impl->qos.reliability,
+            rmw_rosette::service_header_size(dialect));
+        if (!payload.valid()) {
+            RMW_SET_ERROR_MSG("rmw_rosette: rmw_send_request: serialization failed");
+            return RMW_RET_ERROR;
+        }
+
+        result = write_request(ctx, *impl, payload, dialect, sn);
+    }
+
+    if (result != RequestWrite::Written) {
+        RMW_SET_ERROR_MSG(result == RequestWrite::Failed
+                              ? "rmw_rosette: rmw_send_request: write failed"
+                              : "rmw_rosette: rmw_send_request: matched servers kept changing");
         return RMW_RET_ERROR;
     }
+
     *sequence_id = sn.to_int64();
     return RMW_RET_OK;
 }
@@ -230,7 +339,8 @@ rmw_ret_t rmw_send_request(const rmw_client_t* client, const void* ros_request,
  * @param[in]  client         Client to take from.
  * @param[out] request_header `request_id` of the request this replies to:
  *   the GUID the server correlated on (this client's request writer or reply
- *   reader) and the sequence id rmw_send_request() returned.
+ *   reader; the request writer for a Cyclone server) and the sequence id
+ *   rmw_send_request() returned.
  * @param[out] ros_response   Initialized response message to decode into.
  * @param[out] taken          `true` when a reply was taken.
  * @return `RMW_RET_OK` (including when nothing was waiting);
@@ -253,17 +363,33 @@ rmw_ret_t rmw_take_response(const rmw_client_t* client, rmw_service_info_t* requ
     auto* impl = static_cast<rmw_rosette::Client*>(client->data);
     rmw_rosette::ContextLock lock(*impl->node->context);
     rmw_rosette::PendingChange change;
-    if (!impl->replies.pop(change)) return RMW_RET_OK;
+    if (!impl->replies.pop(change)) {
+        return RMW_RET_OK;
+    }
 
-    if (!rmw_rosette::deserialize_message(impl->response_codec, change.payload.data, change.payload.size,
-                                          ros_response)) {
+    const bool from_cyclone = change.dialect == rmw_rosette::ServiceDialect::Cyclone;
+    rmw_rosette::CycloneRequestHeader cyclone{};
+    const uint32_t header_size = rmw_rosette::service_header_size(change.dialect);
+    if ((from_cyclone
+         && !rmw_rosette::read_cyclone_request_header(change.payload.data, change.payload.size,
+                                                      cyclone))
+        || !rmw_rosette::deserialize_message(impl->response_codec, change.payload.data,
+                                             change.payload.size, ros_response, header_size)) {
         RMW_SET_ERROR_MSG("rmw_rosette: rmw_take_response: malformed reply");
         return RMW_RET_ERROR;
     }
-    rmw_rosette::guid_to_request_writer(change.related_sample_identity.writerGuid,
-                                        request_header->request_id.writer_guid);
-    request_header->request_id.sequence_number =
-        change.related_sample_identity.sequenceNumber.to_int64();
+
+    if (from_cyclone) {
+        rmw_rosette::guid_to_request_writer(impl->request_writer->guid(),
+                                            request_header->request_id.writer_guid);
+        request_header->request_id.sequence_number = cyclone.sequence;
+    } else {
+        rmw_rosette::guid_to_request_writer(change.related_sample_identity.writerGuid,
+                                            request_header->request_id.writer_guid);
+        request_header->request_id.sequence_number =
+            change.related_sample_identity.sequenceNumber.to_int64();
+    }
+
     request_header->source_timestamp = rmw_rosette::timestamp_to_ns(change.source_timestamp);
     request_header->received_timestamp = 0;
     *taken = true;
