@@ -40,6 +40,11 @@ else()
         # Only tinyusb is needed here; skip mbedtls / cyw43-driver / btstack / etc.
         GIT_SUBMODULES "lib/tinyusb"
         GIT_SUBMODULES_RECURSE OFF
+        # Download only. The SDK's own CMakeLists.txt calls project(), which
+        # here would run before Rosette's and load the PICO platform file in
+        # that subdirectory's scope, so Rosette's executables would lose the
+        # .elf suffix the SDK's picotool step requires.
+        SOURCE_SUBDIR  _rosette_not_a_cmake_dir
     )
     FetchContent_MakeAvailable(pico_sdk)
     set(PICO_SDK_PATH "${pico_sdk_SOURCE_DIR}" CACHE STRING "Path to the Pico SDK" FORCE)

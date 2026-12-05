@@ -191,7 +191,12 @@ fi
 colcon build --packages-select micro_ros_setup
 source_setup_file "${WORKSPACE_DIR}/install/local_setup.bash"
 
-if [[ ! -d "${WORKSPACE_DIR}/firmware" ]]; then
+# create_firmware_ws.sh writes firmware/PLATFORM and refuses to run when
+# firmware/ exists. Ninja creates firmware/build/ before this script runs, as
+# the parent of its libmicroros.a output, so a firmware/ without PLATFORM is
+# that empty shell or an interrupted creation and is replaced.
+if [[ ! -f "${WORKSPACE_DIR}/firmware/PLATFORM" ]]; then
+  rm -rf "${WORKSPACE_DIR}/firmware"
   ros2 run micro_ros_setup create_firmware_ws.sh generate_lib
 fi
 
