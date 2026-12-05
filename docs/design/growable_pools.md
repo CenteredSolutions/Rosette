@@ -312,9 +312,9 @@ its longest call from 378 to 352 µs, with `SetLed` round trips unchanged
 calls each). On an RP2040 + W5100S application board in a 90-participant
 soak, a separate service probe measured p50 2.88 against 2.91 ms and p99 19.7
 ms in both, over 11,600 calls each with no timeouts. With blocks of 16 on the
-W5100S-EVB-Pico2, the
-graph's discovery took all eight blocks: 1,848 octets left `.bss` and 2,112
-went to the heap, which again leaves one block as the firmware choice.
+W5100S-EVB-Pico2, the graph's discovery took all eight blocks: 1,848 octets
+left `.bss` and 2,112 went to the heap, which again leaves one block as the
+firmware choice.
 
 ## Not in this design
 
