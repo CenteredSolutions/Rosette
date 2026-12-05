@@ -26,7 +26,11 @@
  *                     RTPS_MAX_LOCAL_READERS readers.
  *   Remote endpoints  16 octets: EntityId, QoS, a 32-bit key of the topic
  *                     name and one of the type name (name_key()), and the
- *                     index of the endpoint's origin. No names.
+ *                     index of the endpoint's origin. No names. At most
+ *                     RTPS_MAX_DISCOVERED_WRITERS writers and
+ *                     RTPS_MAX_DISCOVERED_READERS readers, in MovingTables:
+ *                     a static block of RTPS_DISCOVERED_*_BLOCK records,
+ *                     then heap blocks as endpoints are discovered.
  *   Origins           16 octets: a GUID prefix and, for endpoints that
  *                     announced locators of their own, the index of a
  *                     locator list. At most RTPS_MAX_REMOTE_ORIGINS.
@@ -74,12 +78,10 @@
  * arrive. While a remote table has room, every announcement is kept, so a
  * local endpoint created later still finds its peers and count() sees the
  * whole graph. When the table is full, an announcement that completes a
- * match with a local endpoint takes the slot of a remote record that is in
- * no match; an announcement that completes none is not kept. Likewise, when
- * it needs an origin, or an origin with a locator list, and none is free, it
- * frees such an origin none of whose endpoints is in a match, forgetting
- * those endpoints. A record in a match is never displaced, so matching never
- * loses a pair it reported.
+ * match with a local endpoint replaces a remote record that is in no match; an announcement that
+ * completes none is not kept. Likewise, when it needs an origin, or an origin with a locator list,
+ * and none is free, it frees such an origin none of whose endpoints is in a match, forgetting those
+ * endpoints. A record in a match is never displaced, so matching never loses a pair it reported.
  * The table therefore needs room only for the remote endpoints the local
  * ones match; beyond that, what it keeps of the rest decides only what
  * count() sees and what a later local endpoint can match without a fresh
@@ -110,9 +112,9 @@
  *
  * Order
  * -----
- * The table keeps no order. Endpoints take whatever slot is free, and a
- * displaced or forgotten endpoint frees its slot for the next one; pair
- * records are packed, and removing one moves the last record into its place.
+ * The table keeps no order. Local endpoints take whatever slot is free;
+ * remote endpoint records and pair records are packed, and forgetting one
+ * moves the last record into its place.
  * So the order in which on_match and on_unmatch report pairs, including the
  * pairs one call reports or dissolves together, is unspecified, and an owner
  * must not depend on it. The one promise is the binding order of waiting
@@ -165,6 +167,7 @@
 
 #include <string.h>
 #include "locator_ranking.hpp"
+#include "moving_table.hpp"
 #include "string_arena.hpp"
 #include "types.hpp"
 
@@ -351,6 +354,17 @@ uint32_t name_key(const char* name) noexcept;
 #endif
 #ifndef RTPS_MAX_DISCOVERED_READERS
 #  define RTPS_MAX_DISCOVERED_READERS 8
+#endif
+// Remote writer (reader) records held in the table itself; further blocks of
+// this size come from the heap as endpoints are discovered, up to the
+// RTPS_MAX_DISCOVERED_* budget. The default, the whole budget, is one static
+// table that never allocates. Smaller, it must be a power of two; the budget
+// need not be a multiple of it.
+#ifndef RTPS_DISCOVERED_WRITERS_BLOCK
+#  define RTPS_DISCOVERED_WRITERS_BLOCK RTPS_MAX_DISCOVERED_WRITERS
+#endif
+#ifndef RTPS_DISCOVERED_READERS_BLOCK
+#  define RTPS_DISCOVERED_READERS_BLOCK RTPS_MAX_DISCOVERED_READERS
 #endif
 #ifndef RTPS_MAX_LOCAL_ENDPOINTS
 #  define RTPS_MAX_LOCAL_ENDPOINTS 8
@@ -1095,8 +1109,13 @@ private:
 
     static LocalEndpoint* find(LocalEndpoint* table, uint32_t n, const Guid& g) noexcept;
 
-    /// @brief The record for `g` in `table`, or, when `g` is GUID_UNKNOWN, a free record; else null.
-    RemoteEndpoint* find_remote(RemoteEndpoint* table, uint32_t n, const Guid& g) noexcept;
+    /// @brief The record for `g` in `table` (remote_writers_ or remote_readers_), or null.
+    template <typename Table>
+    RemoteEndpoint* find_remote(Table& table, const Guid& g) noexcept;
+
+    /// @brief The record for `g` in `table` (remote_writers_ or remote_readers_), or null.
+    template <typename Table>
+    const RemoteEndpoint* find_remote(const Table& table, const Guid& g) const noexcept;
 
     /// @brief The full GUID of a stored remote endpoint.
     Guid guid_of(const RemoteEndpoint& r) const noexcept {
@@ -1183,7 +1202,7 @@ private:
     /**
      * @brief Finds or makes room for a remote endpoint's record and origin.
      *
-     * The record is the one already stored for `guid`, else a free one; the
+     * The record is the one already stored for `guid`, else a new one; the
      * origin is the one already holding `guid`'s prefix and `locators`, else
      * a free one, with a free locator list when `locators` is not empty.
      * When any of these is missing and the endpoint completes a match
@@ -1192,9 +1211,9 @@ private:
      * when only a list is missing), then displace_unmatched() for a record.
      * The list of the origin the endpoint leaves counts as free when the
      * endpoint is its last user, since store_remote() releases it first.
+     * A new record is in `table` with no origin until store_remote() fills it.
      *
      * @param[in,out] table           remote_writers_ or remote_readers_.
-     * @param[in]     n               Entries in `table`.
      * @param[in]     is_writer       `true` when `table` holds writers.
      * @param[in]     guid            The announced endpoint's GUID.
      * @param[in]     locators        Its kept UDP locators (LocalSubnets::select()),
@@ -1212,8 +1231,9 @@ private:
      * - Covered by: TC-SEDP-8.5.5.1-008, TC-SEDP-8.5.5.1-009, TC-SEDP-8.5.5.1-011,
      *   TC-SEDP-8.5.4.2-002, TC-SEDP-8.5.4.2-003.
      */
-    RemoteEndpoint* admit_remote(RemoteEndpoint* table, uint32_t n, bool is_writer,
-                                 const Guid& guid, const Locator* locators, uint8_t locator_count,
+    template <typename Table>
+    RemoteEndpoint* admit_remote(Table& table, bool is_writer, const Guid& guid,
+                                 const Locator* locators, uint8_t locator_count,
                                  bool completes_match, uint8_t& origin) noexcept;
 
     /// @brief The origin holding `prefix` and `locators`, else a free one, else kNoOrigin.
@@ -1252,8 +1272,9 @@ private:
                       uint32_t type_key, ReliabilityKind reliability, DurabilityKind durability,
                       bool expects_inline_qos) noexcept;
 
-    /// @brief Frees a stored remote endpoint and releases its origin.
-    void clear_remote(RemoteEndpoint& r) noexcept;
+    /// @brief Releases `r`'s origin and removes `r` from `table`, moving another record into it.
+    template <typename Table>
+    void forget_remote(Table& table, RemoteEndpoint& r) noexcept;
 
     /**
      * @brief True when a remote endpoint would complete a match with a local one.
@@ -1289,23 +1310,24 @@ private:
     bool in_match(const Guid& guid, bool is_writer) const noexcept;
 
     /**
-     * @brief Frees the first remote record that is in no match.
+     * @brief Replaces the first remote record that is in no match with a new one.
      *
-     * The record is cleared, and its origin released, without notifying
-     * anyone: the caller stores the announcement that needed the slot there,
-     * and the on_change that store fires covers the forgotten record too. No
+     * The record is forgotten, and its origin released, without notifying
+     * anyone: the caller stores the announcement that needed the room in the
+     * new record, and the on_change that store fires covers the forgotten record too. No
      * pair is dissolved, since a record in no match has none.
      *
      * @param[in,out] table     remote_writers_ or remote_readers_.
-     * @param[in]     n         Entries in `table`.
      * @param[in]     is_writer `true` when `table` holds writers.
-     * @return The cleared slot, or null when every stored record is in a match.
+     * @return The new record, with no origin, or null when every stored
+     *   record is in a match.
      *
      * Verification:
      * - Correct means: a record in a match is never cleared.
      * - Covered by: TC-SEDP-8.5.5.1-008, TC-SEDP-8.5.5.1-009.
      */
-    RemoteEndpoint* displace_unmatched(RemoteEndpoint* table, uint32_t n, bool is_writer) noexcept;
+    template <typename Table>
+    RemoteEndpoint* displace_unmatched(Table& table, bool is_writer) noexcept;
 
     /**
      * @brief Records a compatible pair and asks the owner to bind it.
@@ -1400,7 +1422,6 @@ private:
      * the participant matches fresh proxies at the new locators.
      *
      * @param[in] table     remote_writers_ or remote_readers_.
-     * @param[in] n         Entries in `table`.
      * @param[in] is_writer `true` when `table` holds writers.
      * @param[in] guid      The announced endpoint.
      * @param[in] locators  Its kept UDP locators, after drop_participant_defaults().
@@ -1416,7 +1437,8 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.4.2 (unicastLocatorList of discovered endpoints),
      *   §8.4.7.4 and §8.4.1.4 (matched_writer_remove, matched_reader_remove)
      */
-    void unmatch_if_relocated(RemoteEndpoint* table, uint32_t n, bool is_writer, const Guid& guid,
+    template <typename Table>
+    void unmatch_if_relocated(Table& table, bool is_writer, const Guid& guid,
                               const Locator* locators, uint8_t count) noexcept;
 
     /// @brief Observer told every endpoint's names, or null; not owned, and outlives the table.
@@ -1428,8 +1450,14 @@ private:
     LocalEndpoint     local_writers_[RTPS_MAX_LOCAL_WRITERS] = {};
     LocalEndpoint     local_readers_[RTPS_MAX_LOCAL_READERS] = {};
     Names             names_;
-    RemoteEndpoint remote_writers_[RTPS_MAX_DISCOVERED_WRITERS] = {};
-    RemoteEndpoint remote_readers_[RTPS_MAX_DISCOVERED_READERS] = {};
+    // Moving tables: a record moves when another is released, so code that
+    // holds one across a release finds it again by GUID.
+    using RemoteWriters =
+        MovingTable<RemoteEndpoint, RTPS_DISCOVERED_WRITERS_BLOCK, RTPS_MAX_DISCOVERED_WRITERS>;
+    using RemoteReaders =
+        MovingTable<RemoteEndpoint, RTPS_DISCOVERED_READERS_BLOCK, RTPS_MAX_DISCOVERED_READERS>;
+    RemoteWriters remote_writers_;
+    RemoteReaders remote_readers_;
     RemoteOrigin   origins_[RTPS_MAX_REMOTE_ORIGINS]            = {};
     RemoteLocatorList lists_[RTPS_MAX_REMOTE_LOCATOR_LISTS] = {};
     MatchRecord    matches_[kMaxMatches]                        = {};

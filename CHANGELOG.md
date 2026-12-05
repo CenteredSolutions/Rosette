@@ -29,6 +29,12 @@ version may change the public API.
   join, up to `RTPS_MAX_KNOWN_PEERS`. The block defaults to the whole budget, so
   firmware keeps one static table of exactly its configured size and never
   allocates. A smaller block must be a power of two that divides the budget.
+- The remote writer and reader tables can grow at runtime the same way:
+  `RTPS_DISCOVERED_WRITERS_BLOCK` and `RTPS_DISCOVERED_READERS_BLOCK` records are
+  static, and further blocks come from the heap as endpoints are discovered, up
+  to `RTPS_MAX_DISCOVERED_WRITERS` and `RTPS_MAX_DISCOVERED_READERS`. Each block
+  defaults to its whole budget. A smaller block must be a power of two; the
+  budget need not be a multiple of it.
 
 ### Fixed
 
