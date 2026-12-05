@@ -65,7 +65,8 @@ compile time, so decoding is a shift and a mask:
  0xFFFF is "none"
 ```
 
-`blocks_` is a fixed array of block pointers. `blocks_[0]` points at a
+`blocks_` is a fixed array of block pointers, the same storage under both
+kinds of table below. `blocks_[0]` points at a
 static array, so a table always holds its minimum without `malloc`. The other
 pointers start null and are filled by `malloc` as the table grows.
 
@@ -234,9 +235,14 @@ increment fixed to the initial size so every block decodes the same way:
 | Setting | Meaning |
 |---|---|
 | `RMW_ROSETTE_<TABLE>` | the static block; also the size of each grown block, so it must be a power of two when the budget exceeds it |
-| `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold; a whole number of blocks, so the last block cannot hand out slots past it |
+| `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold; for a fixed table, a whole number of blocks |
 
-Firmware sets the budget equal to the static size, which may then be any
+A fixed table allocates from any free slot of an allocated block, so a
+partial last block would hand out slots past the budget. A moving table
+counts its entries and stops at the budget, so its last block may be partly
+used: `rmw_rosette`'s computed firmware budgets, 74 remote writers and 75
+remote readers on a W5100S-EVB-Pico, are multiples of no power of two above
+2. Firmware sets the budget equal to the static size, which may then be any
 count. The capacity table in
 `rmw_rosette_capacity.cmake` gains a budget column.
 
@@ -273,8 +279,7 @@ static `RTPS_MAX_PEERS`. At 300 participants those endpoints need a cap above
 
 ## Firmware proof of concept
 
-A prototype of the fixed kind, `StableTable`, holds the known-participant
-table. Measured with `arm-none-eabi-size` on
+The fixed kind, `StableTable`, holds the known-participant table. Measured with `arm-none-eabi-size` on
 `rclc_chatter` for the W5100S-EVB-Pico (RP2040, 96 known peers):
 
 | Configuration | text | bss |
@@ -288,6 +293,28 @@ On an RP2040 + W5100S board running a 91-participant soak for 300 s, the
 no table-full warning, and answered service probes as the fixed build did. At
 full load growth only moves the table from `.bss` to the heap, which is why
 firmware keeps one block: a board is still sized for its worst case.
+
+The moving kind, `MovingTable`, holds the remote writer and reader tables.
+On `rclc_chatter` for the W5100S-EVB-Pico:
+
+| Configuration | text | bss |
+|---|---:|---:|
+| One block (the firmware mode) | +656 | +8 |
+| Static blocks of 16, budgets 74 and 75 | +1,504 | −1,816 |
+
+The text is two copies of the table code, since the writer and reader
+tables have different budgets and so are different types. A scan visits only
+live records, about a dozen on a typical board, where the fixed array walked
+all 74 slots. On a W5100S-EVB-Pico2 running `led_files` against a
+90-participant graph, the table's share of CPU fell from 0.73% to 0.58% and
+its longest call from 378 to 352 µs, with `SetLed` round trips unchanged
+(p50 1.51 against 1.54 ms, p99 8.4 against 8.6 ms, 0 timeouts in about 5,200
+calls each). On an RP2040 + W5100S application board in a 90-participant
+soak, a separate service probe measured p50 2.88 against 2.91 ms and p99 19.7
+ms in both, over 11,600 calls each with no timeouts. With blocks of 16 on the
+W5100S-EVB-Pico2, the
+graph's discovery took all eight blocks: 1,848 octets left `.bss` and 2,112
+went to the heap, which again leaves one block as the firmware choice.
 
 ## Not in this design
 
