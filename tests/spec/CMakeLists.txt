@@ -187,9 +187,15 @@ target_compile_definitions(spdp_growth_spec_tests PRIVATE
 
 set(SPDP_PASSED_JSON ${CMAKE_CURRENT_BINARY_DIR}/spdp_passed.json)
 
-# Built twice: sedp_spec_tests_rebuild runs every SEDP writer test with
+# Built three times: sedp_spec_tests_rebuild runs every SEDP writer test with
 # announcements rebuilt for each send (RTPS_SEDP_REBUILD_ANNOUNCEMENTS, the
-# firmware profile's mode) instead of stored.
+# firmware profile's mode) instead of stored, and sedp_spec_tests_growth keeps
+# remote writers and readers in blocks of 4, so the tables grow on the heap
+# past their first block, as hosts build them, and a block holds enough
+# records for the order of a scan that forgets records to matter. Its budgets,
+# 10 writers and 10 readers, leave the last block of each partly unused, as
+# rmw_rosette's computed budgets do; an origin per record keeps the cases that
+# give each endpoint its own participant within the origin table.
 set(SEDP_SPEC_TEST_SOURCES
     src/sedp_spec_tests.cpp
     src/spec_test_common.cpp
@@ -202,6 +208,7 @@ set(SEDP_SPEC_TEST_SOURCES
     src/test_sedp_8_5_4_repairs.cpp
     src/test_sedp_8_5_5_1_matching.cpp
     src/test_sedp_8_5_5_1_local_names.cpp
+    src/test_sedp_8_5_5_1_remote_endpoint_table.cpp
     src/test_sedp_9_6_3_2_plcdr.cpp
     ../../src/rtps/sedp.cpp
     ../../src/rtps/endpoint_match_table.cpp
@@ -222,7 +229,8 @@ set(SEDP_SPEC_TEST_SOURCES
 
 add_executable(sedp_spec_tests ${SEDP_SPEC_TEST_SOURCES})
 add_executable(sedp_spec_tests_rebuild ${SEDP_SPEC_TEST_SOURCES})
-foreach(_sedp_target sedp_spec_tests sedp_spec_tests_rebuild)
+add_executable(sedp_spec_tests_growth ${SEDP_SPEC_TEST_SOURCES})
+foreach(_sedp_target sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth)
     target_include_directories(${_sedp_target} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../..
@@ -232,6 +240,13 @@ foreach(_sedp_target sedp_spec_tests sedp_spec_tests_rebuild)
     )
 endforeach()
 target_compile_definitions(sedp_spec_tests_rebuild PRIVATE SPEC_SEDP_REBUILD_ANNOUNCEMENTS=1)
+target_compile_definitions(sedp_spec_tests_growth PRIVATE
+    RTPS_MAX_DISCOVERED_WRITERS=10
+    RTPS_MAX_DISCOVERED_READERS=10
+    RTPS_MAX_REMOTE_ORIGINS=10
+    RTPS_DISCOVERED_WRITERS_BLOCK=4
+    RTPS_DISCOVERED_READERS_BLOCK=4
+)
 
 set(LOCAL_NAME_LIMIT_PASSED_JSON
     ${CMAKE_CURRENT_BINARY_DIR}/local_name_limit_passed.json)
@@ -246,6 +261,11 @@ add_test(
 add_test(
     NAME sedp_spec_conformance_rebuild
     COMMAND sedp_spec_tests_rebuild
+)
+
+add_test(
+    NAME sedp_spec_conformance_growth
+    COMMAND sedp_spec_tests_growth
 )
 
 add_executable(history_cache_spec_tests
@@ -834,7 +854,7 @@ if (ROSETTE_SPEC_ENABLE_FUZZ)
 endif()
 
 # Every spec and fuzz target runs on the platform port.
-foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests sedp_spec_tests sedp_spec_tests_rebuild history_cache_spec_tests stateful_writer_spec_tests stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests buf_pool_debug_spec_tests)
+foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests spdp_growth_spec_tests sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth history_cache_spec_tests stateful_writer_spec_tests stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests buf_pool_debug_spec_tests)
     if(TARGET ${_t})
         rosette_spec_use_platform(${_t})
     endif()

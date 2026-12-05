@@ -68,6 +68,15 @@
       "test_ids": ["TC-SEDP-8.5.5.1-008", "TC-SEDP-8.5.5.1-009", "TC-SEDP-8.5.5.1-011", "TC-SEDP-8.5.4.2-002"]
     },
     {
+      "id": "REQ-SEDP-8.5.5.1-REMOTE-ENDPOINT-STORAGE",
+      "section": "8.5.5.1",
+      "page": 169,
+      "normativity": "implementation-limit",
+      "statement": "Remote writers and readers are held in tables of RTPS_DISCOVERED_WRITERS_BLOCK and RTPS_DISCOVERED_READERS_BLOCK records that grow a block at a time up to RTPS_MAX_DISCOVERED_WRITERS and RTPS_MAX_DISCOVERED_READERS; forgetting an endpoint, alone or with its participant, forgets it once and leaves every other stored endpoint found by its GUID and its pairs intact, and the room it frees takes a new endpoint; an endpoint whose record moves while room is made for it is stored once.",
+      "status": "implemented",
+      "test_ids": ["TC-SEDP-8.5.5.1-021", "TC-SEDP-8.5.5.1-022", "TC-SEDP-8.5.5.1-023"]
+    },
+    {
       "id": "REQ-SEDP-8.5.5.1-LOCAL-NAMES-PACKED",
       "section": "8.5.5.1",
       "page": 169,

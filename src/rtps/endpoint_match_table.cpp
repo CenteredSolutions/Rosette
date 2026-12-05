@@ -40,21 +40,20 @@ EndpointMatchTable::LocalEndpoint* EndpointMatchTable::find(LocalEndpoint* table
     return g == GUID_UNKNOWN ? free_slot : nullptr;
 }
 
-EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::find_remote(RemoteEndpoint* table,
-                                                                    uint32_t n,
-                                                                    const Guid& g) noexcept
-{
-    RemoteEndpoint* free_slot = nullptr;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (!table[i].valid()) {
-            if (!free_slot) free_slot = &table[i];
-            continue;
-        }
-        if (table[i].entityId == g.entityId && origins_[table[i].origin].prefix == g.prefix) {
-            return &table[i];
-        }
-    }
-    return g == GUID_UNKNOWN ? free_slot : nullptr;
+template <typename Table>
+EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::find_remote(Table& table,
+                                                                    const Guid& g) noexcept {
+    return table.find_if([&](const RemoteEndpoint& r) {
+        return r.valid() && r.entityId == g.entityId && origins_[r.origin].prefix == g.prefix;
+    });
+}
+
+template <typename Table>
+const EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::find_remote(
+    const Table& table, const Guid& g) const noexcept {
+    return table.find_if([&](const RemoteEndpoint& r) {
+        return r.valid() && r.entityId == g.entityId && origins_[r.origin].prefix == g.prefix;
+    });
 }
 
 EndpointMatchTable::LocalEndpoint* EndpointMatchTable::store_local(
@@ -344,13 +343,13 @@ void EndpointMatchTable::store_remote(RemoteEndpoint& slot, const Guid& guid, ui
     slot.expectsInlineQos = expects_inline_qos;
 }
 
-void EndpointMatchTable::clear_remote(RemoteEndpoint& r) noexcept
-{
+template <typename Table>
+void EndpointMatchTable::forget_remote(Table& table, RemoteEndpoint& r) noexcept {
     if (r.valid()) {
         release_origin(r.origin);
     }
 
-    r = RemoteEndpoint{};
+    table.release(r);
 }
 
 // ------------------------------------------------------------
@@ -394,33 +393,34 @@ bool EndpointMatchTable::in_match(const Guid& guid, bool is_writer) const noexce
     return false;
 }
 
-EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::displace_unmatched(RemoteEndpoint* table,
-                                                                           uint32_t n,
-                                                                           bool is_writer) noexcept
-{
-    for (uint32_t i = 0; i < n; ++i) {
-        if (!table[i].valid() || in_match(guid_of(table[i]), is_writer)) continue;
-        // The caller stores the new record here and reports the change, which
-        // also covers the record forgotten.
-        clear_remote(table[i]);
-        return &table[i];
+template <typename Table>
+EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::displace_unmatched(
+    Table& table, bool is_writer) noexcept {
+    RemoteEndpoint* unmatched = table.find_if(
+        [&](const RemoteEndpoint& r) { return r.valid() && !in_match(guid_of(r), is_writer); });
+    if (unmatched == nullptr) {
+        return nullptr;
     }
-    return nullptr;
+
+    // The caller stores the new record and reports the change, which also
+    // covers the record forgotten. Forgetting one leaves room in an allocated
+    // block, so the allocation cannot fail.
+    forget_remote(table, *unmatched);
+    return table.allocate();
 }
 
 uint8_t EndpointMatchTable::evict_unmatched_origin(bool with_list) noexcept {
     bool matched[RTPS_MAX_REMOTE_ORIGINS] = {};
-    for (const RemoteEndpoint& w : remote_writers_) {
+    remote_writers_.for_each([&](const RemoteEndpoint& w) {
         if (w.valid() && in_match(guid_of(w), /*is_writer=*/true)) {
             matched[w.origin] = true;
         }
-    }
-
-    for (const RemoteEndpoint& r : remote_readers_) {
+    });
+    remote_readers_.for_each([&](const RemoteEndpoint& r) {
         if (r.valid() && in_match(guid_of(r), /*is_writer=*/false)) {
             matched[r.origin] = true;
         }
-    }
+    });
 
     for (uint8_t i = 0; i < RTPS_MAX_REMOTE_ORIGINS; ++i) {
         const RemoteOrigin& o = origins_[i];
@@ -429,17 +429,16 @@ uint8_t EndpointMatchTable::evict_unmatched_origin(bool with_list) noexcept {
         }
 
         // As in displace_unmatched(), the caller's store reports the change.
-        for (RemoteEndpoint& w : remote_writers_) {
+        remote_writers_.for_each([&](RemoteEndpoint& w) {
             if (w.origin == i) {
-                clear_remote(w);
+                forget_remote(remote_writers_, w);
             }
-        }
-
-        for (RemoteEndpoint& r : remote_readers_) {
+        });
+        remote_readers_.for_each([&](RemoteEndpoint& r) {
             if (r.origin == i) {
-                clear_remote(r);
+                forget_remote(remote_readers_, r);
             }
-        }
+        });
 
         return i;
     }
@@ -447,31 +446,32 @@ uint8_t EndpointMatchTable::evict_unmatched_origin(bool with_list) noexcept {
     return kNoOrigin;
 }
 
+template <typename Table>
 EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::admit_remote(
-    RemoteEndpoint* table, uint32_t n, bool is_writer, const Guid& guid, const Locator* locators,
-    uint8_t locator_count, bool completes_match, uint8_t& origin) noexcept {
-    RemoteEndpoint* slot = find_remote(table, n, guid);
-    if (slot == nullptr) {
-        slot = find_remote(table, n, GUID_UNKNOWN);
-    }
+    Table& table, bool is_writer, const Guid& guid, const Locator* locators, uint8_t locator_count,
+    bool completes_match, uint8_t& origin) noexcept {
+    RemoteEndpoint* stored = find_remote(table, guid);
 
     // A free origin is usable only with a free list when the endpoint keeps
     // locators; the endpoint's own list counts as free when it is the last
     // user of the origin it leaves (store_remote() releases that one first).
     origin = find_origin(guid.prefix, locators, locator_count);
-    const bool frees_own_list = (slot != nullptr) && slot->valid()
-                                && (origins_[slot->origin].users == 1u)
-                                && (origins_[slot->origin].list != kNoList);
+    const bool frees_own_list = (stored != nullptr) && (origins_[stored->origin].users == 1u)
+                                && (origins_[stored->origin].list != kNoList);
     const bool list_missing = (origin != kNoOrigin) && (origins_[origin].users == 0u)
                               && (locator_count > 0u) && (free_list() == kNoList)
                               && !frees_own_list;
     if (!completes_match) {
-        return (origin == kNoOrigin) || list_missing ? nullptr : slot;
+        if ((origin == kNoOrigin) || list_missing) {
+            return nullptr;
+        }
+
+        return stored != nullptr ? stored : table.allocate();
     }
 
-    // Evicting an origin can free records in this table (and may clear the
-    // endpoint's own earlier record, whose slot then stays usable), so the
-    // origin is found first and the record second. Evicting one with a list
+    // Evicting an origin forgets records, which moves others in the table and
+    // may forget the endpoint's own earlier record, so the origin is found
+    // first and the record is looked up again after. Evicting one with a list
     // frees an origin and a list together.
     if ((origin == kNoOrigin) || list_missing) {
         origin = evict_unmatched_origin(/*with_list=*/locator_count > 0u);
@@ -481,12 +481,13 @@ EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::admit_remote(
         return nullptr;
     }
 
+    RemoteEndpoint* slot = find_remote(table, guid);
     if (slot == nullptr) {
-        slot = find_remote(table, n, GUID_UNKNOWN);
+        slot = table.allocate();
     }
 
     if (slot == nullptr) {
-        slot = displace_unmatched(table, n, is_writer);
+        slot = displace_unmatched(table, is_writer);
     }
 
     // Displacing a record can release the origin just found when that record
@@ -546,15 +547,14 @@ void EndpointMatchTable::add_writer(const DiscoveredWriterData& wd) noexcept
     uint8_t kept_count = subnets_->select(kept, RTPS_MAX_REMOTE_ENDPOINT_LOCATORS,
                                           wd.unicastLocatorList, wd.unicastLocatorCount);
     drop_participant_defaults(wd.writerGuid.prefix, kept, kept_count);
-    unmatch_if_relocated(remote_writers_, RTPS_MAX_DISCOVERED_WRITERS, /*is_writer=*/true,
-                         wd.writerGuid, kept, kept_count);
+    unmatch_if_relocated(remote_writers_, /*is_writer=*/true, wd.writerGuid, kept, kept_count);
     const bool completes_match =
         pairs_with_local(wd.topicName, topic_key, wd.typeName, type_key, wd.reliabilityKind,
                          wd.durabilityKind, /*remote_is_writer=*/true);
     uint8_t origin = kNoOrigin;
-    RemoteEndpoint* w = admit_remote(remote_writers_, RTPS_MAX_DISCOVERED_WRITERS,
-                                     /*is_writer=*/true, wd.writerGuid, kept, kept_count,
-                                     completes_match, origin);
+    RemoteEndpoint* w =
+        admit_remote(remote_writers_,
+                     /*is_writer=*/true, wd.writerGuid, kept, kept_count, completes_match, origin);
     if (!w) {
         if (completes_match) {
             RTPS_LOG_W(
@@ -573,6 +573,10 @@ void EndpointMatchTable::add_writer(const DiscoveredWriterData& wd) noexcept
     store_remote(*w, wd.writerGuid, origin, kept, kept_count, topic_key, type_key,
                  wd.reliabilityKind, wd.durabilityKind, false);
     if (is_change) changed();
+
+    // A copy, so no pointer into the moving table is held across the
+    // owner's on_match callbacks below.
+    const MatchedEndpoint writer = matched(*w);
     for (const LocalEndpoint& r : local_readers_) {
         if (!r.valid() || !has_names(r, topic_key, wd.topicName.str, type_key, wd.typeName.str)) {
             continue;
@@ -583,7 +587,7 @@ void EndpointMatchTable::add_writer(const DiscoveredWriterData& wd) noexcept
             continue;
         }
 
-        report(matched(*w), matched(r), topic_of(r));
+        report(writer, matched(r), topic_of(r));
     }
 }
 
@@ -635,15 +639,14 @@ void EndpointMatchTable::add_reader(const DiscoveredReaderData& rd) noexcept
     uint8_t kept_count = subnets_->select(kept, RTPS_MAX_REMOTE_ENDPOINT_LOCATORS,
                                           rd.unicastLocatorList, rd.unicastLocatorCount);
     drop_participant_defaults(rd.readerGuid.prefix, kept, kept_count);
-    unmatch_if_relocated(remote_readers_, RTPS_MAX_DISCOVERED_READERS, /*is_writer=*/false,
-                         rd.readerGuid, kept, kept_count);
+    unmatch_if_relocated(remote_readers_, /*is_writer=*/false, rd.readerGuid, kept, kept_count);
     const bool completes_match =
         pairs_with_local(rd.topicName, topic_key, rd.typeName, type_key, rd.reliabilityKind,
                          rd.durabilityKind, /*remote_is_writer=*/false);
     uint8_t origin = kNoOrigin;
-    RemoteEndpoint* r = admit_remote(remote_readers_, RTPS_MAX_DISCOVERED_READERS,
-                                     /*is_writer=*/false, rd.readerGuid, kept, kept_count,
-                                     completes_match, origin);
+    RemoteEndpoint* r =
+        admit_remote(remote_readers_,
+                     /*is_writer=*/false, rd.readerGuid, kept, kept_count, completes_match, origin);
     if (!r) {
         if (completes_match) {
             RTPS_LOG_W(
@@ -662,6 +665,9 @@ void EndpointMatchTable::add_reader(const DiscoveredReaderData& rd) noexcept
     store_remote(*r, rd.readerGuid, origin, kept, kept_count, topic_key, type_key,
                  rd.reliabilityKind, rd.durabilityKind, rd.expectsInlineQos);
     if (is_change) changed();
+
+    // A copy, as in add_writer().
+    const MatchedEndpoint reader = matched(*r);
     for (const LocalEndpoint& w : local_writers_) {
         if (!w.valid() || !has_names(w, topic_key, rd.topicName.str, type_key, rd.typeName.str)) {
             continue;
@@ -672,7 +678,7 @@ void EndpointMatchTable::add_reader(const DiscoveredReaderData& rd) noexcept
             continue;
         }
 
-        report(matched(w), matched(*r), topic_of(w));
+        report(matched(w), reader, topic_of(w));
     }
 }
 
@@ -739,19 +745,17 @@ bool EndpointMatchTable::report_writer_pairs(const LocalEndpoint& w, bool stop_a
         }
     }
 
-    for (const RemoteEndpoint& r : remote_readers_) {
+    // find_if() stops at the first pair that binds, when asked to.
+    const RemoteEndpoint* bound = remote_readers_.find_if([&](const RemoteEndpoint& r) {
         if (!r.valid() || r.topicKey != w.topicKey || r.typeKey != w.typeKey
             || !qos_compatible(w.reliability_kind(), w.durability_kind(), r.reliability_kind(),
                                r.durability_kind())) {
-            continue;
+            return false;
         }
 
-        if (report(writer, matched(r), topic_of(w)) && stop_at_bind) {
-            return true;
-        }
-    }
-
-    return false;
+        return report(writer, matched(r), topic_of(w)) && stop_at_bind;
+    });
+    return bound != nullptr;
 }
 
 bool EndpointMatchTable::report_reader_pairs(const LocalEndpoint& r, bool stop_at_bind) noexcept {
@@ -768,19 +772,17 @@ bool EndpointMatchTable::report_reader_pairs(const LocalEndpoint& r, bool stop_a
         }
     }
 
-    for (const RemoteEndpoint& w : remote_writers_) {
+    // find_if() stops at the first pair that binds, when asked to.
+    const RemoteEndpoint* bound = remote_writers_.find_if([&](const RemoteEndpoint& w) {
         if (!w.valid() || w.topicKey != r.topicKey || w.typeKey != r.typeKey
             || !qos_compatible(w.reliability_kind(), w.durability_kind(), r.reliability_kind(),
                                r.durability_kind())) {
-            continue;
+            return false;
         }
 
-        if (report(matched(w), reader, topic_of(r)) && stop_at_bind) {
-            return true;
-        }
-    }
-
-    return false;
+        return report(matched(w), reader, topic_of(r)) && stop_at_bind;
+    });
+    return bound != nullptr;
 }
 
 void EndpointMatchTable::rescan_unrecorded() noexcept {
@@ -821,8 +823,7 @@ bool EndpointMatchTable::describe(const MatchRecord& m, MatchedEndpoint& writer,
         writer = matched(*w);
         topic = topic_of(*w);
     } else {
-        const RemoteEndpoint* w =
-            find_remote(remote_writers_, RTPS_MAX_DISCOVERED_WRITERS, m.writer_guid);
+        const RemoteEndpoint* w = find_remote(remote_writers_, m.writer_guid);
         if (w == nullptr || !w->valid()) {
             return false;
         }
@@ -839,8 +840,7 @@ bool EndpointMatchTable::describe(const MatchRecord& m, MatchedEndpoint& writer,
         reader = matched(*r);
         topic = topic_of(*r);
     } else {
-        const RemoteEndpoint* r =
-            find_remote(remote_readers_, RTPS_MAX_DISCOVERED_READERS, m.reader_guid);
+        const RemoteEndpoint* r = find_remote(remote_readers_, m.reader_guid);
         if (r == nullptr || !r->valid()) {
             return false;
         }
@@ -964,11 +964,11 @@ void EndpointMatchTable::dissolve(const Guid& guid, bool is_writer) noexcept
     }
 }
 
-void EndpointMatchTable::unmatch_if_relocated(RemoteEndpoint* table, uint32_t n, bool is_writer,
-                                              const Guid& guid, const Locator* locators,
-                                              uint8_t count) noexcept {
-    const RemoteEndpoint* stored = find_remote(table, n, guid);
-    if ((stored == nullptr) || !stored->valid()) {
+template <typename Table>
+void EndpointMatchTable::unmatch_if_relocated(Table& table, bool is_writer, const Guid& guid,
+                                              const Locator* locators, uint8_t count) noexcept {
+    const RemoteEndpoint* stored = find_remote(table, guid);
+    if (stored == nullptr) {
         return;
     }
 
@@ -990,19 +990,23 @@ void EndpointMatchTable::remove_endpoint(const Guid& guid, bool is_writer) noexc
     dissolve(guid, is_writer);
 
     LocalEndpoint* locals = is_writer ? local_writers_ : local_readers_;
-    RemoteEndpoint* remotes = is_writer ? remote_writers_ : remote_readers_;
-    const uint32_t remote_count = is_writer ? RTPS_MAX_DISCOVERED_WRITERS
-                                            : RTPS_MAX_DISCOVERED_READERS;
-    const uint32_t  local_count = is_writer ? RTPS_MAX_LOCAL_WRITERS : RTPS_MAX_LOCAL_READERS;
+    const uint32_t local_count = is_writer ? RTPS_MAX_LOCAL_WRITERS : RTPS_MAX_LOCAL_READERS;
     bool forgotten = false;
     if (LocalEndpoint* local = find(locals, local_count, guid)) {
         clear_local(*local);
         forgotten = true;
     }
 
-    if (RemoteEndpoint* remote = find_remote(remotes, remote_count, guid)) {
-        clear_remote(*remote);
-        forgotten = true;
+    auto forget_in = [&](auto& remotes) {
+        if (RemoteEndpoint* remote = find_remote(remotes, guid)) {
+            forget_remote(remotes, *remote);
+            forgotten = true;
+        }
+    };
+    if (is_writer) {
+        forget_in(remote_writers_);
+    } else {
+        forget_in(remote_readers_);
     }
 
     if (forgotten) {
@@ -1069,19 +1073,18 @@ void EndpointMatchTable::release_participant(const GuidPrefix& prefix) noexcept 
 
     // The graph observer is left alone; the caller decides what it hears.
     // on_change fires once per forgotten endpoint, as remove_endpoint() does.
-    for (RemoteEndpoint& w : remote_writers_) {
+    remote_writers_.for_each([&](RemoteEndpoint& w) {
         if (w.valid() && origins_[w.origin].prefix == prefix) {
-            clear_remote(w);
+            forget_remote(remote_writers_, w);
             changed();
         }
-    }
-
-    for (RemoteEndpoint& r : remote_readers_) {
+    });
+    remote_readers_.for_each([&](RemoteEndpoint& r) {
         if (r.valid() && origins_[r.origin].prefix == prefix) {
-            clear_remote(r);
+            forget_remote(remote_readers_, r);
             changed();
         }
-    }
+    });
 }
 
 bool EndpointMatchTable::participant_refreshing(const GuidPrefix& prefix) noexcept {
@@ -1106,9 +1109,7 @@ void EndpointMatchTable::participant_refreshed(const GuidPrefix& prefix) noexcep
 uint32_t EndpointMatchTable::count(const char* topic, bool writers) const noexcept
 {
     if (!topic) return 0u;
-    const LocalEndpoint*  locals  = writers ? local_writers_ : local_readers_;
-    const RemoteEndpoint* remotes = writers ? remote_writers_ : remote_readers_;
-    const uint32_t n_remote = writers ? RTPS_MAX_DISCOVERED_WRITERS : RTPS_MAX_DISCOVERED_READERS;
+    const LocalEndpoint* locals = writers ? local_writers_ : local_readers_;
     const uint32_t        n_local = writers ? RTPS_MAX_LOCAL_WRITERS : RTPS_MAX_LOCAL_READERS;
     const uint32_t topic_key = name_key(topic);
     uint32_t n = 0u;
@@ -1119,9 +1120,19 @@ uint32_t EndpointMatchTable::count(const char* topic, bool writers) const noexce
         }
     }
 
-    for (uint32_t i = 0; i < n_remote; ++i) {
-        if (remotes[i].valid() && remotes[i].topicKey == topic_key) ++n;
+    auto count_in = [&](const auto& remotes) {
+        remotes.for_each([&](const RemoteEndpoint& r) {
+            if (r.valid() && r.topicKey == topic_key) {
+                ++n;
+            }
+        });
+    };
+    if (writers) {
+        count_in(remote_writers_);
+    } else {
+        count_in(remote_readers_);
     }
+
     return n;
 }
 
