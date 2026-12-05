@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
+# SPDX-License-Identifier: Apache-2.0
+
+# Build every example firmware image for one board per CPU, linked against the
+# ROS 2 C client stack, so a source file missing from a firmware library list
+# (cmake/rmw_rosette_firmware.cmake and its neighbors) fails here and not on a
+# developer's bench. port-stub links only the portable RTPS core; this job
+# links rmw_rosette, rcl and rclc as a board does.
+#
+# The C stack is cross-built from micro-ROS sources by the
+# rosette_micro_ros_bootstrap target (GETTING_STARTED.md step 4), which takes
+# most of the job's time, so it is cached per CPU. The key hashes the files
+# that decide how the stack is built and the example interface packages built
+# into it; the micro-ROS sources it fetches follow the distribution's branch,
+# so the month in the key also rebuilds it against upstream once a month.
+name: firmware
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to a pull request cancels that pull request's run in progress;
+# runs on main and scheduled runs each get their own group and always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: rp2040
+            board: w5100s-evb-pico
+          - cpu: rp2350
+            board: w5100s-evb-pico2
+    # The bootstrap builds the stack with colcon and the ROS 2 Python tools.
+    container: ros:humble-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Arm bare-metal toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+
+      - name: Month
+        id: month
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the C stack
+        id: c-stack
+        uses: actions/cache@v4
+        with:
+          path: c-stack/firmware/mcu_ws/install
+          key: c-stack-humble-${{ matrix.cpu }}-${{ steps.month.outputs.month }}-${{ hashFiles('cmake/micro_ros.cmake', 'cmake/micro_ros_*.in', 'examples/*/*_msgs/**') }}
+
+      - name: Build the C stack
+        if: steps.c-stack.outputs.cache-hit != 'true'
+        run: |
+          cmake -S . -B build/c-stack -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
+                -DROSETTE_ENABLE_MICRO_ROS=ON -DROSETTE_MICRO_ROS_WORKSPACE_DIR="$PWD/c-stack"
+          cmake --build build/c-stack --target rosette_micro_ros_bootstrap
+
+      - name: Configure
+        run: |
+          cmake -S . -B build/firmware -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DROSETTE_ROS2_C_STACK_DIR="$PWD/c-stack/firmware/mcu_ws/install"
+
+      - name: Build
+        run: cmake --build build/firmware
+
+      - name: Sizes
+        run: arm-none-eabi-size build/firmware/examples/*/*.elf
