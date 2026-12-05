@@ -2,7 +2,7 @@
 
 Scope: how an `rmw_rosette` build sizes its discovery tables while it runs,
 from a static minimum up to a budget, without moving any entry. Firmware keeps
-its fixed tables and never calls `malloc`. Hosts grow and shrink. An Arduino
+its fixed tables, and no table calls `malloc` there. Hosts grow and shrink. An Arduino
 library, which cannot easily pass per-sketch `-D` options, grows up to a budget
 and never shrinks.
 
@@ -13,17 +13,21 @@ Every discovery table is a static array sized in
 linker map shows the worst case, and nothing fails at runtime that did not fail
 at boot. On a host it means guessing:
 
-| Host default | Count | Cost when idle | Fails when |
-|---|---:|---:|---|
-| remote participants | 128 | most of 0.8 MB of bss | the 129th process joins |
-| remote endpoints | 512 | | a large graph announces more |
-| origins, locator lists | 254, 126 | | a one-octet index caps them |
-| matched readers + writers | 1024 | | `/rosout` on a big graph |
+| Table | Default | Setting | Fails when |
+|---|---:|---|---|
+| known and active participants | 32 | `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, `..._KNOWN_PARTICIPANTS` | the 33rd process joins |
+| remote endpoints, per direction | 128 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | a large graph announces more |
+| origins | 32 | `RTPS_MAX_REMOTE_ORIGINS` (participants) | a one-octet index caps them at 254 |
+| locator lists | 4 | `RTPS_MAX_REMOTE_LOCATOR_LISTS` | more than 4 Fast DDS peers |
+| matched readers, writers | derived | `RMW_ROSETTE_MATCHED_READERS`, `..._WRITERS` | `/rosout` on a big graph |
 
-A laptop running `ros2 topic list` on a 5-process graph pays for 128, and a
-plant with 300 processes is turned away at 128. Raising the defaults raises
-the idle cost of every container. Neither number is right, because the graph
-size is known only at runtime.
+Every entry is static storage whether the graph uses it or not; a known
+participant alone is 72 octets on a Cortex-M0+. A laptop running
+`ros2 topic list` on a 5-process graph pays for 32, and a plant with 300
+processes is turned away at 32. Raising the defaults, as a container image's
+host profile does (128 participants, 512 remote endpoints), raises the idle
+cost of every container and still turns away the 129th process. Neither number
+is right, because the graph size is known only at runtime.
 
 Full-capacity scans have the same flaw: `SpdpReader` walks all
 `RTPS_MAX_KNOWN_PEERS` slots (`spdp.hpp`), so a larger static table also costs
@@ -34,17 +38,19 @@ CPU when it is empty.
 - A table starts with a static block and grows a block at a time to a budget.
 - An entry another table refers to never moves, so its handle stays valid
   while it lives. Every other table stays dense, as the match table is.
-- Firmware builds compile to today's fixed tables: one block, no `malloc`
-  linked, no change in RAM or flash.
-- Running out of memory or budget takes the path a full table takes today
-  (displacement, parking, refusal, and a warning), not a new error path.
+- Firmware builds compile to today's fixed tables: one block of exactly the
+  configured size, indexed directly, with no call to `malloc` and no change in
+  RAM.
+- Running out of memory or budget takes the path that table takes today when
+  full (dropping, parking, displacement, or refusal, and a warning), not a new
+  error path.
 - Scans cost what is live, not what could be.
 
 ## Handles
 
 An entry is named by a handle: the block number in the high bits and the
-slot in the low bits. Each table fixes a power-of-two block size at compile
-time, so decoding is a shift and a mask:
+slot in the low bits. A table that grows fixes a power-of-two block size at
+compile time, so decoding is a shift and a mask:
 
 ```text
  uint16_t handle, block size 64 (kShift = 6)
@@ -61,6 +67,11 @@ time, so decoding is a shift and a mask:
 `blocks_` is a fixed array of block pointers. `blocks_[0]` points at a
 static array, so a table always holds its minimum without `malloc`. The other
 pointers start null and are filled by `malloc` as the table grows.
+
+A table of one block, as every firmware table is, keeps its configured size
+exactly (96 known peers, not 128) and its handle is the plain index: there is
+no decode, and the Cortex-M0+, which has no divide instruction, never needs
+one.
 
 The handle width follows the table's budget. A table whose budget is under 255
 keeps a `uint8_t` handle (all-ones is "none"), as origins, locator lists and
@@ -92,7 +103,9 @@ fixed table gets its dense scans from a separate list instead.
 ### Moving tables
 
 Live entries are `[0, count)`. Release moves the last live entry into the
-freed slot, as `drop_pair` does, and a scan that releases revisits that index.
+freed slot, as `drop_pair` does. A scan therefore runs from `count - 1` down to
+0: the entry moved into a released slot came from above it and was visited
+already.
 Allocation takes slot `count`, so a moving table needs no free list, and it
 never has a hole, so its blocks drain from the top on their own.
 
@@ -114,8 +127,13 @@ so release is O(1):
                entry(live[p]).pos = p
                push h on its block's free list
 
- scan:         for (p = 0; p < count; ++p) visit(entry(live[p]))
+ scan:         for (p = count; p-- > 0;) visit(entry(live[p]))
 ```
+
+The scan runs downward for the same reason a moving table's does: when the
+visitor releases `live[p]`, the handle moved into position `p` came from
+`count - 1`, which the scan has passed. Every other live entry is still
+visited once, with no result for the visitor to report.
 
 This is the sparse-set layout (Briggs and Torczon 1993). It costs a handle in
 the live list and a position in the entry: 2 octets per entry on a one-octet
@@ -133,11 +151,19 @@ freed memory. Block 0 is never freed.
 
 1. If the table is under budget, `malloc` one block and take a slot. A fixed
    table's live list grows with it, as a moving table.
-2. Otherwise, or if `malloc` returns null, report the table full. The caller
-   takes the path it takes today: the two-tier peer table parks or displaces
-   a peer, the remote endpoint table displaces an entry, and a proxy pool
-   refuses the pair and keeps it waiting. The first refusal logs one warning
-   naming the budget setting.
+2. Otherwise, or if `malloc` returns null, report the table full. Each caller
+   takes the path it takes today when that table is full:
+
+| Table | When it cannot grow |
+|---|---|
+| Known participants | `SpdpReader::on_data()` drops the announcement with a warning; the peer is admitted from a later announcement once a lease expiry frees a record |
+| Active participants | the two-tier table parks an idle peer or displaces one (`two_tier_peer_table.md`) |
+| Remote endpoints | an endpoint that matches a local one displaces one that matches none |
+| Origins, locator lists | an endpoint that completes a match evicts an origin whose endpoints match nothing (`evict_unmatched_origin`); any other endpoint is not stored |
+| Proxy pools | the pair is refused and waits for a proxy (`shared_proxy_pools.md`) |
+
+Parking keeps a peer's known record, so it cannot make room in the
+known-participant table; that table has only the drop.
 
 ### The spare block (hosts)
 
@@ -172,11 +198,20 @@ is a measured choice on the board benches, not part of this design's goals.
 
 ## Threads
 
-The receive path and any interrupt handler never allocate. Growth and freeing
-run on the pump thread, in the same step that inserts or releases the entry,
-under the lock that already guards the table's entries, so a reader under that
-lock never sees a half-filled block pointer. A block pointer is written only
-after its block is initialized.
+Growth and freeing run in the protocol pass that inserts or releases the
+entry, under the participant lock that already guards the table. That pass is
+`ParticipantDriver::pump_locked()`, which parses received datagrams
+synchronously (`parse_received()`, then `SpdpReader::on_data()` and the SEDP
+readers), and any thread holding the lock may run it: the pump thread, or an
+application thread waiting in `ParticipantDriver::spin_until()` or
+`ParticipantPump::wait_until()`. So a table grows during receive processing,
+on whichever thread drives it. Interrupt handlers and socket-notification
+callbacks only signal the pump and never allocate.
+
+A block pointer is written only after its block is initialized, so a reader
+under the lock never sees a half-filled block. The allocator must be safe
+against other threads' `malloc` calls; newlib on the RP2040 SDK takes
+`malloc_mutex`, and glibc is thread-safe.
 
 A pointer into a moving table is valid only until the next release, which
 may move another entry into its slot. The match table already follows this
@@ -187,13 +222,15 @@ GUID.
 
 | Build | Blocks | Grows | Frees | `malloc` |
 |---|---:|---|---|---|
-| Firmware (`rmw_rosette_firmware.cmake`) | 1 | no | no | not linked |
+| Firmware (`rmw_rosette_firmware.cmake`) | 1 | no | no | never called by a table |
 | Arduino library | 1 static + up to budget | yes | no | at grow only |
 | POSIX host | 1 static + up to budget | yes | yes, past one spare | at grow and free |
 
 With one block, `kMaxBlocks == 1`, and the handle decode and growth branch
-fold away at compile time. A firmware image is checked by `nm` for `malloc`
-as it is today.
+fold away at compile time. `malloc` itself is already linked into firmware
+images (the Pico SDK's `pico_malloc`, and rcl allocates through it), so the
+check is that a one-block table's code references no allocator, not that the
+image has none.
 
 Each table takes two settings. They map onto Fast DDS's allocation limits
 (`ResourceLimitedContainerConfig`: initial, maximum, increment), with the
@@ -201,10 +238,11 @@ increment fixed to the initial size so every block decodes the same way:
 
 | Setting | Meaning |
 |---|---|
-| `RMW_ROSETTE_<TABLE>` | the static block, rounded up to a power of two; also the size of each grown block |
+| `RMW_ROSETTE_<TABLE>` | the static block; also the size of each grown block, so it must be a power of two when the budget exceeds it |
 | `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold |
 
-Firmware sets the budget equal to the static size. The capacity table in
+Firmware sets the budget equal to the static size, which may then be any
+count. The capacity table in
 `rmw_rosette_capacity.cmake` gains a budget column.
 
 ## Which tables
@@ -218,6 +256,45 @@ Firmware sets the budget equal to the static size. The capacity table in
 | Fragment assembly, held changes | | later | bounded by the buffer pool, not the graph |
 | Local endpoints, nodes | | no | set by the application, known at build |
 | Buffer pool | | no | hosts already store large samples on the heap |
+
+## Per-endpoint match limits
+
+Widening a table's handles is not enough on its own: the per-endpoint counts
+in `ProxyList` (`count`, `floor`, `cap`) are one octet, and the
+`ros_discovery_info` reader and writer set both `floor` and `cap` to the
+static `RTPS_MAX_PEERS`. At 300 participants those endpoints need a cap above
+255 and a floor the static proxy block cannot reserve. So:
+
+- `ProxyList`'s count, floor and cap take the active-participant handle's
+  width: one octet while that budget is under 255, two above it.
+- The `ros_discovery_info` endpoints take a floor of the active-participant
+  table's static block and a cap of its budget. The floor stays a guaranteed
+  reservation in the proxy pool's static block, as today. Matches above it
+  bind from grown proxy blocks, and when the pool cannot grow they wait like
+  any other refused pair; `ros2 node list` then lists those peers late, not
+  never.
+- On firmware the static block is the budget, so floor equals cap and nothing
+  changes.
+
+## Firmware proof of concept
+
+A prototype of the fixed kind, `StableTable`, holds the known-participant
+table. Measured with `arm-none-eabi-size` on
+`rclc_chatter` for the W5100S-EVB-Pico (RP2040, 96 known peers):
+
+| Configuration | text | bss |
+|---|---:|---:|
+| One block (the firmware mode) | +40 | 0 |
+| One block, live list | +384 | +192 |
+| Static block of 32, budget 96 | +528 | −4,592 |
+| Static block of 32, budget 96, live list | +848 | −4,464 |
+
+On an RP2040 + W5100S board running a 91-participant soak for 300 s, the
+32-entry build grew two blocks within 10 s of the graph starting (heap
++4,624 octets: two 2,304-octet blocks and their allocator headers), logged
+no table-full warning, and answered service probes as the fixed build did. At
+full load growth only moves the table from `.bss` to the heap, which is why
+firmware keeps one block: a board is still sized for its worst case.
 
 ## Not in this design
 
@@ -242,11 +319,18 @@ Firmware sets the budget equal to the static size. The capacity table in
   exactly once, and a fixed entry's handle names it until it is released.
 - Releasing the entry under a scan, in either kind of table, still visits
   every other live entry once.
-- With `malloc` made to fail, a new participant takes the two-tier table's
-  park or displacement path and one warning is logged.
-- At the budget, the table refuses in the same way.
-- A firmware build has one block per table, the same `.bss` as before, and no
-  `malloc` symbol.
+- Releasing the entry under a scan, from inside the visitor, visits every
+  other live entry exactly once: release A from `[A, B, C]` mid-scan, and B
+  and C are each visited once.
+- With `malloc` made to fail, each table takes its row of the table under
+  "When the table is full": a new known participant is dropped with one
+  warning and admitted after a lease expiry frees a record; a new active
+  participant parks or displaces as the two-tier table does today.
+- At the budget, each table refuses in the same way.
+- A `ros_discovery_info` endpoint at a budget above 255 matches every active
+  participant, keeping its static floor while the proxy pool cannot grow.
+- A firmware build has one block per table of exactly the configured size,
+  the same `.bss` as before, and no allocator reference from table code.
 - The image smoke test lists every peer at 300 participants with an idle RSS
   below today's.
 
