@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 // SPDX-License-Identifier: Apache-2.0
 
+#include "spdp_test_support.hpp"
 #include "spec_test_common.hpp"
 
 #include "rosette/rtps/spdp.hpp"
@@ -87,44 +88,6 @@ static GuidPrefix make_prefix(Octet a, Octet b, Octet c) {
     return gp;
 }
 
-static bool build_payload_for_peer(const GuidPrefix& guid_prefix,
-                                   uint32_t lease_seconds,
-                                   std::vector<Octet>& out) {
-    Octet buf[512] = {};
-    uint32_t off = 0;
-
-    const uint16_t rep_id = 0x0003u;
-    const uint16_t rep_opt = 0x0000u;
-    memcpy(buf + off, &rep_id, 2u); off += 2u;
-    memcpy(buf + off, &rep_opt, 2u); off += 2u;
-
-    Octet guid[16] = {};
-    memcpy(guid, guid_prefix.value, 12u);
-    guid[12] = 0x00u;
-    guid[13] = 0x00u;
-    guid[14] = 0x01u;
-    guid[15] = 0xC1u;
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::PARTICIPANT_GUID, guid, 16u)) return false;
-
-    const Octet pv[2] = {PROTOCOLVERSION_2_5.major, PROTOCOLVERSION_2_5.minor};
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::PROTOCOL_VERSION, pv, 2u)) return false;
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::VENDOR_ID, VENDORID_THIS_IMPL.vendorId, 2u)) return false;
-
-    const uint32_t lease[2] = {lease_seconds, 0u};
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::PARTICIPANT_LEASE_DURATION, lease, 8u)) return false;
-
-    const Locator meta = make_udpv4_locator(0xC0A80164u, 7410u);
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::METATRAFFIC_UNICAST_LOCATOR, &meta, 24u)) return false;
-    const Locator user = make_udpv4_locator(0xC0A80164u, 7411u);
-    if (!plcdr_write_param(buf, sizeof(buf), off, pid::DEFAULT_UNICAST_LOCATOR, &user, 24u)) {
-        return false;
-    }
-
-    if (!plcdr_write_sentinel(buf, sizeof(buf), off)) return false;
-    out.assign(buf, buf + off);
-    return true;
-}
-
 } // namespace
 
 static bool tc_spdp_8_5_3_001(std::string& err) {
@@ -179,7 +142,7 @@ static bool tc_spdp_8_5_3_002(std::string& err) {
     const GuidPrefix gp = make_prefix(0x41u, 0x42u, 0x43u);
 
     std::vector<Octet> payload{};
-    CHECK(build_payload_for_peer(gp, 1u, payload), "payload construction failed");
+    CHECK(spdp_support::build_payload_for_peer(gp, 1u, payload), "payload construction failed");
 
     CHECK(r.on_data(gp, payload.data(), static_cast<uint32_t>(payload.size()), 0u),
           "first participant DATA should be accepted");
@@ -218,7 +181,8 @@ static bool tc_spdp_8_5_3_003(std::string& err) {
     std::vector<std::vector<Octet>> payloads(RTPS_MAX_PEERS);
     for (uint8_t i = 0; i < RTPS_MAX_PEERS; ++i) {
         GuidPrefix gp = make_prefix(static_cast<Octet>(0x60u + i), 0x01u, 0x02u);
-        CHECK(build_payload_for_peer(gp, 2u, payloads[i]), "payload construction failed");
+        CHECK(spdp_support::build_payload_for_peer(gp, 2u, payloads[i]),
+              "payload construction failed");
         CHECK(r.on_data(gp,
                         payloads[i].data(),
                         static_cast<uint32_t>(payloads[i].size()),
@@ -230,7 +194,8 @@ static bool tc_spdp_8_5_3_003(std::string& err) {
 
     std::vector<Octet> overflow{};
     GuidPrefix extra = make_prefix(0xF1u, 0xF2u, 0xF3u);
-    CHECK(build_payload_for_peer(extra, 2u, overflow), "overflow payload construction failed");
+    CHECK(spdp_support::build_payload_for_peer(extra, 2u, overflow),
+          "overflow payload construction failed");
     CHECK(!r.on_data(extra, overflow.data(), static_cast<uint32_t>(overflow.size()), 99u),
           "new peer should be rejected when peer table is full");
     CHECK(r.peer_count() == RTPS_MAX_PEERS, "peer count should remain capped at RTPS_MAX_PEERS");
@@ -323,7 +288,7 @@ static bool tc_spdp_8_5_3_006(std::string& err) {
     SpdpReader r(on_new_peer, on_peer_removed, &obs);
     const GuidPrefix gp = make_prefix(0x51u, 0x52u, 0x53u);
     std::vector<Octet> payload{};
-    CHECK(build_payload_for_peer(gp, 20u, payload), "payload construction failed");
+    CHECK(spdp_support::build_payload_for_peer(gp, 20u, payload), "payload construction failed");
     CHECK(r.on_data(gp, payload.data(), static_cast<uint32_t>(payload.size()), 0u),
           "participant DATA should be accepted");
 
