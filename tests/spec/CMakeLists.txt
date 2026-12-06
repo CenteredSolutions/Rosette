@@ -190,12 +190,13 @@ set(SPDP_PASSED_JSON ${CMAKE_CURRENT_BINARY_DIR}/spdp_passed.json)
 # Built three times: sedp_spec_tests_rebuild runs every SEDP writer test with
 # announcements rebuilt for each send (RTPS_SEDP_REBUILD_ANNOUNCEMENTS, the
 # firmware profile's mode) instead of stored, and sedp_spec_tests_growth keeps
-# remote writers and readers in blocks of 4, so the tables grow on the heap
-# past their first block, as hosts build them, and a block holds enough
-# records for the order of a scan that forgets records to matter. Its budgets,
-# 10 writers and 10 readers, leave the last block of each partly unused, as
-# rmw_rosette's computed budgets do; an origin per record keeps the cases that
-# give each endpoint its own participant within the origin table.
+# remote writers, readers and origins in blocks of 4 and locator lists in
+# blocks of 2, so the tables grow on the heap past their first block, as hosts
+# build them, and a block holds enough records for the order of a scan that
+# forgets records to matter. Its 10 writers leave the last writer block partly
+# unused, as rmw_rosette's computed budgets do; origins, a fixed table, are a
+# whole number of blocks (12), and readers match them so the cases that give
+# each endpoint its own participant stay within the origin table.
 set(SEDP_SPEC_TEST_SOURCES
     src/sedp_spec_tests.cpp
     src/spec_test_common.cpp
@@ -242,10 +243,12 @@ endforeach()
 target_compile_definitions(sedp_spec_tests_rebuild PRIVATE SPEC_SEDP_REBUILD_ANNOUNCEMENTS=1)
 target_compile_definitions(sedp_spec_tests_growth PRIVATE
     RTPS_MAX_DISCOVERED_WRITERS=10
-    RTPS_MAX_DISCOVERED_READERS=10
-    RTPS_MAX_REMOTE_ORIGINS=10
+    RTPS_MAX_DISCOVERED_READERS=12
+    RTPS_MAX_REMOTE_ORIGINS=12
     RTPS_DISCOVERED_WRITERS_BLOCK=4
     RTPS_DISCOVERED_READERS_BLOCK=4
+    RTPS_REMOTE_ORIGINS_BLOCK=4
+    RTPS_REMOTE_LOCATOR_LISTS_BLOCK=2
 )
 
 set(LOCAL_NAME_LIMIT_PASSED_JSON

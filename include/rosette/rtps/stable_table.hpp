@@ -22,6 +22,11 @@
  *
  * T has a `bool alive` member, which the table sets on allocate() and clears
  * on release().
+ *
+ * An entry's handle is its index across the blocks, block * kBlock + slot,
+ * so a table that holds handles (an origin's locator list, an endpoint's
+ * origin) stores a small integer rather than a pointer. A handle names the
+ * same entry from allocate() to release().
  */
 
 #include "grow_only_blocks.hpp"
@@ -32,6 +37,8 @@ namespace rosette::rtps {
 
 template <typename T, size_t kBlock, size_t kBudget>
 class StableTable {
+    using Blocks = GrowOnlyBlocks<T, kBlock, kBudget>;
+
     // take_free() takes any free slot of an allocated block, so a partial
     // last block would hand out entries past the budget.
     static_assert(kBudget % kBlock == 0, "the budget is a whole number of blocks");
@@ -47,22 +54,58 @@ public:
      *   holds its budget or the heap refuses a block.
      */
     T* allocate() noexcept {
+        T* slot = free_slot();
+        return slot != nullptr ? &claim(*slot) : nullptr;
+    }
+
+    /**
+     * @brief A free entry, growing by one block when none is free, left free.
+     *
+     * For a caller that decides only later whether to take the entry: the
+     * entry stays free, and scans skip it, until claim(). A block grown for
+     * an entry that is never claimed stays allocated for the next one.
+     *
+     * @return The entry; null when the table holds its budget or the heap
+     *   refuses a block.
+     */
+    T* free_slot() noexcept {
         T* slot = take_free();
         if (slot == nullptr && blocks_.grow()) {
             slot = take_free();
         }
 
-        if (slot == nullptr) {
-            return nullptr;
-        }
+        return slot;
+    }
 
-        *slot = T{};
-        slot->alive = true;
+    /// @brief Takes `slot`, a free entry of this table, reset to T{} with `alive` set.
+    T& claim(T& slot) noexcept {
+        slot = T{};
+        slot.alive = true;
         return slot;
     }
 
     /// @brief Returns `entry`, which is live in this table, to the free slots.
     void release(T& entry) noexcept { entry.alive = false; }
+
+    /// @brief The entry `handle` names; `handle` is below the slots of the allocated blocks.
+    T& at(size_t handle) noexcept { return at_in(*this, handle); }
+
+    /// @brief The entry `handle` names; `handle` is below the slots of the allocated blocks.
+    const T& at(size_t handle) const noexcept { return at_in(*this, handle); }
+
+    /// @brief The handle of `entry`, an entry of this table.
+    size_t handle_of(const T& entry) const noexcept {
+        if constexpr (!Blocks::kGrows) {
+            return static_cast<size_t>(&entry - blocks_.entries(0));
+        } else {
+            size_t b = 0u;
+            while ((&entry < blocks_.entries(b)) || (&entry >= blocks_.entries(b) + kBlock)) {
+                ++b;
+            }
+
+            return (b * kBlock) + static_cast<size_t>(&entry - blocks_.entries(b));
+        }
+    }
 
     /// @brief Calls fn(T&) for each live entry; fn may release that entry.
     template <typename Fn>
@@ -89,7 +132,18 @@ public:
     }
 
 private:
-    GrowOnlyBlocks<T, kBlock, kBudget> blocks_;
+    Blocks blocks_;
+
+    /// @brief at() for a const or mutable table: a plain index in one block,
+    /// else a shift and a mask, so a one-block table never divides.
+    template <typename Self>
+    static auto& at_in(Self& self, size_t handle) noexcept {
+        if constexpr (Blocks::kGrows) {
+            return self.blocks_.entries(handle / kBlock)[handle % kBlock];
+        } else {
+            return self.blocks_.entries(0)[handle];
+        }
+    }
 
     /// @brief for_each() for a const or mutable table.
     template <typename Self, typename Fn>

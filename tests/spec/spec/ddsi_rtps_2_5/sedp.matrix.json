@@ -77,6 +77,15 @@
       "test_ids": ["TC-SEDP-8.5.5.1-021", "TC-SEDP-8.5.5.1-022", "TC-SEDP-8.5.5.1-023"]
     },
     {
+      "id": "REQ-SEDP-8.5.5.1-ORIGIN-LIST-STORAGE",
+      "section": "8.5.5.1",
+      "page": 169,
+      "normativity": "implementation-limit",
+      "statement": "Remote origins and locator lists are held in tables of RTPS_REMOTE_ORIGINS_BLOCK and RTPS_REMOTE_LOCATOR_LISTS_BLOCK entries that grow a block at a time up to RTPS_MAX_REMOTE_ORIGINS and RTPS_MAX_REMOTE_LOCATOR_LISTS; an entry stays in place while an endpoint or origin holds it, so every stored endpoint keeps its participant's prefix and its own announced locators across the blocks, and an entry released with its last holder is taken again.",
+      "status": "implemented",
+      "test_ids": ["TC-SEDP-8.5.5.1-024", "TC-SEDP-8.5.5.1-025"]
+    },
+    {
       "id": "REQ-SEDP-8.5.5.1-LOCAL-NAMES-PACKED",
       "section": "8.5.5.1",
       "page": 169,

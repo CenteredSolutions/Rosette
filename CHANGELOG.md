@@ -35,6 +35,11 @@ version may change the public API.
   to `RTPS_MAX_DISCOVERED_WRITERS` and `RTPS_MAX_DISCOVERED_READERS`. Each block
   defaults to its whole budget. A smaller block must be a power of two; the
   budget need not be a multiple of it.
+- Remote origins and locator lists grow at runtime too:
+  `RTPS_REMOTE_ORIGINS_BLOCK` and `RTPS_REMOTE_LOCATOR_LISTS_BLOCK` entries are
+  static, and further blocks come from the heap up to `RTPS_MAX_REMOTE_ORIGINS`
+  and `RTPS_MAX_REMOTE_LOCATOR_LISTS`. Each block defaults to its whole budget.
+  A smaller block must be a power of two that divides the budget.
 
 ### Fixed
 
