@@ -145,6 +145,25 @@ most `kMaxBlocks`, tens on a host) costs nothing that matters. A fixed block
 is freed only when its live count is zero, so no live handle ever points at
 freed memory. Block 0 is never freed.
 
+The proxy pools are fixed tables of their own kind: they already thread a
+free list through each proxy's 16-bit link (`shared_proxy_pools.md`), so
+allocation pops that list rather than scanning for the lowest free slot, and
+a grown block's proxies go on the list ahead of any free ones. Endpoint
+floors are reserved when the pool is built and when an endpoint asks for a
+larger one, and `reserve()` grows the pool, within its budget, until the
+floor fits. A reserved proxy lives in a block that is not freed while the
+reservation holds, so a floor stays guaranteed. An endpoint above its floor
+that finds every free proxy promised grows the pool in `bind()`.
+
+Growth in the proxy pools is compiled in only where a build sets a block
+size smaller than the budget (`RTPS_READER_PROXY_POOL_BLOCK`,
+`RTPS_WRITER_PROXY_POOL_BLOCK`, or `RTPS_PROXY_POOLS_GROW` directly). A writer
+walks its reader proxies on every heartbeat and every send, so on firmware
+each proxy lookup stays a plain array index: a one-block pool that still
+decodes `(block << shift) | slot` cost +144 B of bss and +0.05 ms at p25
+and p50 of the RP2040 board's service round trip in every run, which the
+plain index recovers.
+
 ### When the table is full
 
 1. If the table is under budget, `malloc` one block and take a slot.
