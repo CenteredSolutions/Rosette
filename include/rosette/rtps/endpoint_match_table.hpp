@@ -32,11 +32,17 @@
  *                     a static block of RTPS_DISCOVERED_*_BLOCK records,
  *                     then heap blocks as endpoints are discovered.
  *   Origins           16 octets: a GUID prefix and, for endpoints that
- *                     announced locators of their own, the index of a
+ *                     announced locators of their own, the handle of a
  *                     locator list. At most RTPS_MAX_REMOTE_ORIGINS.
  *   Locator lists     the UDP locators an endpoint announced when they are
  *                     not its participant's defaults. At most
  *                     RTPS_MAX_REMOTE_LOCATOR_LISTS.
+ *
+ * Origins and locator lists are StableTables: a remote endpoint holds its
+ * origin's handle and an origin its list's, so neither entry moves while it
+ * is held. Each starts with a static block of RTPS_REMOTE_ORIGINS_BLOCK
+ * (RTPS_REMOTE_LOCATOR_LISTS_BLOCK) entries and takes heap blocks as they
+ * fill.
  *
  * The endpoints of one participant share its GUID prefix and, in every stack
  * this one interoperates with, announce its default unicast locators (Fast
@@ -168,6 +174,7 @@
 #include <string.h>
 #include "locator_ranking.hpp"
 #include "moving_table.hpp"
+#include "stable_table.hpp"
 #include "string_arena.hpp"
 #include "types.hpp"
 
@@ -422,6 +429,16 @@ static_assert(RTPS_MAX_REMOTE_ORIGINS >= 1 && RTPS_MAX_REMOTE_ORIGINS < 255,
 #endif
 static_assert(RTPS_MAX_REMOTE_LOCATOR_LISTS >= 1 && RTPS_MAX_REMOTE_LOCATOR_LISTS < 255,
               "RTPS_MAX_REMOTE_LOCATOR_LISTS must fit a one-octet index below the none value 0xFF");
+/// Origins (locator lists) in the static block of their table; heap blocks of
+/// the same size follow up to the budget. Each defaults to its whole budget,
+/// one static table that never allocates. Smaller, it must be a power of two
+/// that divides the budget.
+#ifndef RTPS_REMOTE_ORIGINS_BLOCK
+#  define RTPS_REMOTE_ORIGINS_BLOCK RTPS_MAX_REMOTE_ORIGINS
+#endif
+#ifndef RTPS_REMOTE_LOCATOR_LISTS_BLOCK
+#  define RTPS_REMOTE_LOCATOR_LISTS_BLOCK RTPS_MAX_REMOTE_LOCATOR_LISTS
+#endif
 // Pairs that wait for a proxy at once (see Waiting matches in the file
 // comment). A pair that would wait beyond this many is not recorded.
 #ifndef RTPS_MAX_WAITING_MATCHES
@@ -1062,13 +1079,15 @@ private:
     /// endpoint that has both in common.
     struct RemoteOrigin {
         GuidPrefix prefix = {};
-        uint16_t users = 0;      ///< Stored endpoints naming this origin; 0 = free.
-        uint8_t list = kNoList;  ///< Index into lists_, or kNoList.
+        uint16_t users = 0;      ///< Stored endpoints naming this origin; released at 0.
+        uint8_t list = kNoList;  ///< Handle in lists_, or kNoList.
+        bool alive = false;      ///< Held by origins_ (StableTable).
     };
 
     /// UDP locators an endpoint announced, owned by exactly one origin.
     struct RemoteLocatorList {
-        uint8_t count = 0;  ///< 0 = free.
+        uint8_t count = 0;
+        bool alive = false;  ///< Held by lists_ (StableTable).
         Locator locators[RTPS_MAX_REMOTE_ENDPOINT_LOCATORS] = {};
     };
 
@@ -1076,7 +1095,7 @@ private:
         EntityId entityId         = entity_id::UNKNOWN;
         uint32_t topicKey         = 0;   ///< name_key() of the topic name.
         uint32_t typeKey          = 0;   ///< name_key() of the type name.
-        uint8_t  origin           = kNoOrigin;   ///< Index into origins_.
+        uint8_t  origin           = kNoOrigin;   ///< Handle in origins_.
         uint8_t  reliability      = 0;   ///< ReliabilityKind.
         uint8_t  durability       = 0;   ///< DurabilityKind.
         bool     expectsInlineQos = false;
@@ -1119,19 +1138,19 @@ private:
 
     /// @brief The full GUID of a stored remote endpoint.
     Guid guid_of(const RemoteEndpoint& r) const noexcept {
-        return Guid{origins_[r.origin].prefix, r.entityId};
+        return Guid{origins_.at(r.origin).prefix, r.entityId};
     }
 
     /// @brief A stored remote endpoint as on_match reports it; its locators
     /// live in lists_ and stay valid while the record is stored.
     MatchedEndpoint matched(const RemoteEndpoint& r) const noexcept {
-        const RemoteOrigin& o = origins_[r.origin];
+        const RemoteOrigin& o = origins_.at(r.origin);
         if (o.list == kNoList) {
             return MatchedEndpoint{guid_of(r), nullptr, 0u, r.expectsInlineQos,
                                    r.reliability_kind()};
         }
 
-        const RemoteLocatorList& l = lists_[o.list];
+        const RemoteLocatorList& l = lists_.at(o.list);
         return MatchedEndpoint{guid_of(r), l.locators, l.count, r.expectsInlineQos,
                                r.reliability_kind()};
     }
@@ -1193,8 +1212,8 @@ private:
     bool origin_holds(const RemoteOrigin& o, const Locator* locators,
                       uint8_t locator_count) const noexcept;
 
-    /// @brief The index of a free locator list, else kNoList.
-    uint8_t free_list() const noexcept;
+    /// @brief The handle of a free locator list (StableTable::free_slot()), else kNoList.
+    uint8_t free_list() noexcept;
 
     /// @brief Drops one user of an origin, freeing it and its locator list at the last.
     void release_origin(uint8_t origin) noexcept;
@@ -1238,9 +1257,10 @@ private:
 
     /// @brief The origin holding `prefix` and `locators`, else a free one, else kNoOrigin.
     ///
-    /// A free origin is returned whether or not a locator list is free for it.
+    /// A free origin is returned whether or not a locator list is free for it,
+    /// and stays free until store_remote() claims it.
     uint8_t find_origin(const GuidPrefix& prefix, const Locator* locators,
-                        uint8_t locator_count) const noexcept;
+                        uint8_t locator_count) noexcept;
 
     /**
      * @brief Frees an origin none of whose stored endpoints is in a match.
@@ -1458,8 +1478,13 @@ private:
         MovingTable<RemoteEndpoint, RTPS_DISCOVERED_READERS_BLOCK, RTPS_MAX_DISCOVERED_READERS>;
     RemoteWriters remote_writers_;
     RemoteReaders remote_readers_;
-    RemoteOrigin   origins_[RTPS_MAX_REMOTE_ORIGINS]            = {};
-    RemoteLocatorList lists_[RTPS_MAX_REMOTE_LOCATOR_LISTS] = {};
+    // Fixed tables: endpoints hold origin handles and origins hold list
+    // handles, so an entry stays put while it is held.
+    using Origins = StableTable<RemoteOrigin, RTPS_REMOTE_ORIGINS_BLOCK, RTPS_MAX_REMOTE_ORIGINS>;
+    using LocatorLists = StableTable<RemoteLocatorList, RTPS_REMOTE_LOCATOR_LISTS_BLOCK,
+                                     RTPS_MAX_REMOTE_LOCATOR_LISTS>;
+    Origins origins_;
+    LocatorLists lists_;
     MatchRecord    matches_[kMaxMatches]                        = {};
 
     /// Ranks against no addresses until set_local_subnets() is called.

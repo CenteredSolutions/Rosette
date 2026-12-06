@@ -6,10 +6,13 @@
  * @brief Storage promises of the remote endpoint tables (MovingTable).
  *
  * Remote writer and reader records are packed: forgetting one moves the last
- * record into its place. These cases check that no record is lost, duplicated
- * or left unmatched by those moves. sedp_spec_tests runs them with each table
- * in one static block, and sedp_spec_tests_growth with blocks of 4, so the
- * moves also cross block boundaries.
+ * record into its place. Cases 021 to 023 check that no record is lost,
+ * duplicated or left unmatched by those moves. Origins and locator lists stay
+ * in place while a record or origin holds their handle; cases 024 and 025
+ * check that a handle names its own entry across the blocks and that a
+ * released entry is taken again. sedp_spec_tests runs them with each table in
+ * one static block, and sedp_spec_tests_growth with blocks of 4 (lists 2), so
+ * the moves and handles also cross block boundaries.
  */
 
 #include "spec_test_common.hpp"
@@ -37,7 +40,20 @@ constexpr const char* kType = "std_msgs::msg::dds_::String_";
 /// Pairs the table reported and dissolved, by remote writer GUID.
 struct Pairs {
     std::vector<Guid> matched;
+    std::vector<Locator> matched_at;  ///< The first announced locator of each match, else none.
     std::vector<Guid> unmatched;
+
+    /// The first locator `g` was last matched with.
+    Locator last_matched_at(const Guid& g) const {
+        Locator at{};
+        for (size_t i = 0; i < matched.size(); ++i) {
+            if (matched[i] == g) {
+                at = matched_at[i];
+            }
+        }
+
+        return at;
+    }
 
     size_t times_matched(const Guid& g) const {
         return static_cast<size_t>(std::count(matched.begin(), matched.end(), g));
@@ -50,7 +66,9 @@ struct Pairs {
 
 bool on_match(const MatchedEndpoint& writer, const MatchedEndpoint&, const char*,
               void* user) noexcept {
-    static_cast<Pairs*>(user)->matched.push_back(writer.guid);
+    Pairs* pairs = static_cast<Pairs*>(user);
+    pairs->matched.push_back(writer.guid);
+    pairs->matched_at.push_back(writer.locatorCount > 0u ? writer.locators[0] : Locator{});
     return true;
 }
 
@@ -249,6 +267,109 @@ static bool tc_sedp_8_5_5_1_023(std::string& err) {
     return true;
 }
 
+// Each remote participant's endpoints share an origin, named by its handle.
+// Origins taken across the table's blocks each keep their own participant:
+// every writer is found again by its GUID and leaves with its participant
+// alone, and an origin released mid-table is taken again by a new one.
+static bool tc_sedp_8_5_5_1_024(std::string& err) {
+    Pairs pairs{};
+    EndpointMatchTable t(on_match, on_unmatch, &pairs);
+    add_local_reader(t);
+
+    constexpr uint32_t n = RTPS_MAX_REMOTE_ORIGINS < RTPS_MAX_DISCOVERED_WRITERS
+                               ? RTPS_MAX_REMOTE_ORIGINS
+                               : RTPS_MAX_DISCOVERED_WRITERS;
+    std::vector<Octet> present{};
+    for (Octet p = 1u; p <= n; ++p) {
+        present.push_back(static_cast<Octet>(0x40u + p));
+        t.add_writer(writer_data(remote_writer(present.back(), 1u)));
+    }
+
+    CHECK(pairs.matched.size() == n, "a writer per participant is matched, one origin each");
+
+    const Octet first = present.front();
+    const Octet middle = present[n / 2u];
+    t.remove_participant(prefix(first));
+    t.remove_participant(prefix(middle));
+    CHECK(pairs.unmatched.size() == 2u && pairs.times_unmatched(remote_writer(first, 1u)) == 1u
+              && pairs.times_unmatched(remote_writer(middle, 1u)) == 1u,
+          "a participant leaving unmatches its own writer only");
+    present.erase(std::remove(present.begin(), present.end(), middle), present.end());
+    present.erase(present.begin());
+
+    for (Octet p : present) {
+        t.add_writer(writer_data(remote_writer(p, 1u)));
+    }
+
+    CHECK(pairs.matched.size() == n, "every other writer keeps its origin's prefix");
+
+    for (Octet p : {Octet{0x70u}, Octet{0x71u}}) {
+        t.add_writer(writer_data(remote_writer(p, 1u)));
+        CHECK(pairs.times_matched(remote_writer(p, 1u)) == 1u,
+              "a released origin takes a new participant");
+        present.push_back(p);
+    }
+
+    for (Octet p : present) {
+        const size_t before = pairs.unmatched.size();
+        t.remove_participant(prefix(p));
+        CHECK(
+            pairs.unmatched.size() == before + 1u && pairs.unmatched.back() == remote_writer(p, 1u),
+            "each participant's origin names it to the last");
+    }
+
+    CHECK(t.count(kTopic, true) == 0u, "no writer is left behind");
+    return true;
+}
+
+static_assert(RTPS_MAX_REMOTE_ORIGINS >= RTPS_MAX_REMOTE_LOCATOR_LISTS
+                  && RTPS_MAX_DISCOVERED_WRITERS >= RTPS_MAX_REMOTE_LOCATOR_LISTS,
+              "TC-SEDP-8.5.5.1-025 needs an origin and a record per locator list");
+
+// A writer that announces locators of its own keeps them in a locator list,
+// named by its origin. Lists taken across the table's blocks each report
+// their own writer's locators, survive repeated announcements unchanged, and
+// are released with their writer, so a full set of new writers takes them
+// all again.
+static bool tc_sedp_8_5_5_1_025(std::string& err) {
+    Pairs pairs{};
+    EndpointMatchTable t(on_match, on_unmatch, &pairs);
+    add_local_reader(t);
+
+    auto announce = [&](Octet p, uint32_t ip) {
+        DiscoveredWriterData wd = writer_data(remote_writer(p, 1u));
+        wd.unicastLocatorList[0] = make_udpv4_locator(ip, 7411u);
+        wd.unicastLocatorCount = 1u;
+        t.add_writer(wd);
+        return wd.unicastLocatorList[0];
+    };
+
+    for (uint32_t round = 0u; round < 2u; ++round) {
+        const uint32_t base = round * 0x20u;
+        std::vector<Locator> own{};
+        for (uint8_t i = 0; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
+            own.push_back(announce(static_cast<Octet>(0x20u + base + i), 0xC0A80100u + base + i));
+        }
+
+        for (uint8_t i = 0; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
+            const Guid g = remote_writer(static_cast<Octet>(0x20u + base + i), 1u);
+            CHECK(pairs.times_matched(g) == 1u && pairs.last_matched_at(g) == own[i],
+                  "each writer is matched at its own locators");
+            announce(static_cast<Octet>(0x20u + base + i), 0xC0A80100u + base + i);
+            CHECK(pairs.times_matched(g) == 1u,
+                  "announcing the same locators again changes nothing");
+        }
+
+        for (uint8_t i = 0; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
+            t.remove_writer(remote_writer(static_cast<Octet>(0x20u + base + i), 1u));
+        }
+
+        CHECK(t.count(kTopic, true) == 0u, "forgetting the writers releases every list");
+    }
+
+    return true;
+}
+
 void append_sedp_tests_8_5_5_1_remote_endpoint_table(std::vector<TestCase>& tests) {
     tests.push_back({"TC-SEDP-8.5.5.1-021",
                      "§8.5.5.1: remote writers forgotten from the middle of a full table leave "
@@ -262,6 +383,14 @@ void append_sedp_tests_8_5_5_1_remote_endpoint_table(std::vector<TestCase>& test
                      "§8.5.4.2 / §8.5.5.1: an endpoint whose record moves while room is made for "
                      "its new locators is stored once, at those locators.",
                      tc_sedp_8_5_5_1_023});
+    tests.push_back({"TC-SEDP-8.5.5.1-024",
+                     "§8.5.5.1: origins taken across the table's blocks each keep their own "
+                     "participant, and a released origin is taken again.",
+                     tc_sedp_8_5_5_1_024});
+    tests.push_back({"TC-SEDP-8.5.5.1-025",
+                     "§8.5.4.2 / §8.5.5.1: locator lists taken across the table's blocks each "
+                     "report their own writer's locators and are released with it.",
+                     tc_sedp_8_5_5_1_025});
 }
 
 }  // namespace spec_test
