@@ -255,6 +255,15 @@
       "test_ids": ["TC-POOL-8.4.1.1-001", "TC-POOL-8.4.1.1-002", "TC-POOL-8.4.1.1-003", "TC-POOL-8.4.1.1-005"]
     },
     {
+      "id": "REQ-POOL-8.4.1.1-PROXY-POOL-GROWTH",
+      "section": "8.4.1.1",
+      "page": 103,
+      "normativity": "implementation-limit",
+      "statement": "A proxy pool holds a static block of RTPS_READER_PROXY_POOL_BLOCK (RTPS_WRITER_PROXY_POOL_BLOCK) proxies and grows a block at a time up to RTPS_READER_PROXY_POOL (RTPS_WRITER_PROXY_POOL): an endpoint that may borrow but finds every free proxy promised, or a floor larger than the unpromised proxies, grows the pool within its budget; a released proxy is bound again before the pool grows; a bound proxy keeps its address and index across growth.",
+      "status": "implemented",
+      "test_ids": ["TC-POOL-8.4.1.1-006", "TC-POOL-8.4.1.1-007"]
+    },
+    {
       "id": "REQ-POOL-8.4.1.4-BIND-ORDER-AND-REUSE",
       "section": "8.4.1.4",
       "page": 108,

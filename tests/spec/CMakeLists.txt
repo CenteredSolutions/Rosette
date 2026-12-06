@@ -301,7 +301,10 @@ add_test(
     COMMAND history_cache_spec_tests --emit-pass-json ${HISTORY_CACHE_PASSED_JSON}
 )
 
-add_executable(stateful_writer_spec_tests
+# Built twice: stateful_writer_spec_tests_growth compiles the proxy pools
+# that grow (RTPS_PROXY_POOLS_GROW), as hosts build them, which also runs the
+# pool growth cases TC-POOL-8.4.1.1-006 and -007.
+set(STATEFUL_WRITER_SPEC_TEST_SOURCES
     src/stateful_writer_spec_tests.cpp
     src/spec_test_common.cpp
     src/spec_stateful_writer_test_registry.cpp
@@ -332,21 +335,32 @@ add_executable(stateful_writer_spec_tests
     ../../src/rtps/buf_pool.cpp
 )
 
-target_include_directories(stateful_writer_spec_tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../..
-)
-
-target_compile_definitions(stateful_writer_spec_tests PRIVATE
-    RTPS_LOG_LEVEL=0
-)
+add_executable(stateful_writer_spec_tests ${STATEFUL_WRITER_SPEC_TEST_SOURCES})
+add_executable(stateful_writer_spec_tests_growth ${STATEFUL_WRITER_SPEC_TEST_SOURCES})
+foreach(_writer_target stateful_writer_spec_tests stateful_writer_spec_tests_growth)
+    target_include_directories(${_writer_target} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../..
+    )
+    target_compile_definitions(${_writer_target} PRIVATE
+        RTPS_LOG_LEVEL=0
+    )
+endforeach()
+target_compile_definitions(stateful_writer_spec_tests_growth PRIVATE RTPS_PROXY_POOLS_GROW=1)
 
 set(STATEFUL_WRITER_PASSED_JSON
     ${CMAKE_CURRENT_BINARY_DIR}/stateful_writer_passed.json)
+set(STATEFUL_WRITER_GROWTH_PASSED_JSON
+    ${CMAKE_CURRENT_BINARY_DIR}/stateful_writer_growth_passed.json)
 
 add_test(
     NAME stateful_writer_spec_conformance
     COMMAND stateful_writer_spec_tests --emit-pass-json ${STATEFUL_WRITER_PASSED_JSON}
+)
+add_test(
+    NAME stateful_writer_spec_conformance_growth
+    COMMAND stateful_writer_spec_tests_growth
+            --emit-pass-json ${STATEFUL_WRITER_GROWTH_PASSED_JSON}
 )
 
 # Built twice: stateful_reader_spec_tests_firmware_pool runs the reader with
@@ -416,8 +430,10 @@ add_test(
     COMMAND stateful_reader_spec_tests_firmware_pool
 )
 
-# Built twice: participant_spec_tests_rebuild runs the participant with SEDP
-# announcements rebuilt from its endpoint table (RTPS_SEDP_REBUILD_ANNOUNCEMENTS=1).
+# Built three times: participant_spec_tests_rebuild runs the participant with
+# SEDP announcements rebuilt from its endpoint table
+# (RTPS_SEDP_REBUILD_ANNOUNCEMENTS=1), and participant_spec_tests_growth with
+# proxy pools that grow (below).
 set(PARTICIPANT_SPEC_TEST_SOURCES
     src/participant_spec_tests.cpp
     src/spec_test_common.cpp
@@ -492,6 +508,25 @@ target_compile_definitions(participant_spec_tests_rebuild PRIVATE
 add_test(
     NAME participant_spec_conformance_rebuild
     COMMAND participant_spec_tests_rebuild
+)
+
+# Proxy pools in blocks of 4, which hold exactly every endpoint slot's floor,
+# so each proxy an endpoint borrows above its floor comes from a heap block
+# and the pools grow to their budgets of 32 as hosts build them.
+add_executable(participant_spec_tests_growth ${PARTICIPANT_SPEC_TEST_SOURCES})
+target_include_directories(participant_spec_tests_growth PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../..
+)
+target_compile_definitions(participant_spec_tests_growth PRIVATE
+    RTPS_LOG_LEVEL=0
+    RTPS_MAX_WAITING_MATCHES=3
+    RTPS_READER_PROXY_POOL_BLOCK=4
+    RTPS_WRITER_PROXY_POOL_BLOCK=4
+)
+add_test(
+    NAME participant_spec_conformance_growth
+    COMMAND participant_spec_tests_growth
 )
 
 # The match table's local name arena at 160 octets, so it can be filled: the
@@ -747,11 +782,13 @@ if (Python3_Interpreter_FOUND)
 
     add_custom_target(stateful_writer_spec_report
         COMMAND stateful_writer_spec_tests --emit-pass-json ${STATEFUL_WRITER_PASSED_JSON}
+        COMMAND stateful_writer_spec_tests_growth
+                --emit-pass-json ${STATEFUL_WRITER_GROWTH_PASSED_JSON}
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/spec_trace_report.py
                 --matrix ${CMAKE_CURRENT_SOURCE_DIR}/spec/ddsi_rtps_2_5/stateful_writer.matrix.json
-                --passed ${STATEFUL_WRITER_PASSED_JSON}
-        DEPENDS stateful_writer_spec_tests
+                --passed ${STATEFUL_WRITER_PASSED_JSON} ${STATEFUL_WRITER_GROWTH_PASSED_JSON}
+        DEPENDS stateful_writer_spec_tests stateful_writer_spec_tests_growth
         COMMENT "Generating RTPS statement coverage report for stateful_writer"
     )
 
@@ -857,7 +894,7 @@ if (ROSETTE_SPEC_ENABLE_FUZZ)
 endif()
 
 # Every spec and fuzz target runs on the platform port.
-foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests spdp_growth_spec_tests sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth history_cache_spec_tests stateful_writer_spec_tests stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests buf_pool_debug_spec_tests)
+foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests spdp_growth_spec_tests sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth history_cache_spec_tests stateful_writer_spec_tests stateful_writer_spec_tests_growth stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_spec_tests_growth participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests buf_pool_debug_spec_tests)
     if(TARGET ${_t})
         rosette_spec_use_platform(${_t})
     endif()
