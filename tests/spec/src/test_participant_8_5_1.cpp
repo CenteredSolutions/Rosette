@@ -1105,7 +1105,7 @@ static bool tc_part_8_5_1_011(std::string& err) {
     RTPSParticipant p(0u, 1u, tx);
     const ProxyPool& readers = p.reader_proxy_pool();
     const ProxyPool& writers = p.writer_proxy_pool();
-    CHECK(readers.capacity() == RTPS_READER_PROXY_POOL
+    CHECK(readers.budget() == RTPS_READER_PROXY_POOL
               && readers.reserved() == RTPS_MAX_USER_WRITERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
           "every writer slot's floor is reserved from construction");
     CHECK(writers.reserved() == RTPS_MAX_USER_READERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
@@ -1150,15 +1150,15 @@ static bool tc_part_8_5_1_011(std::string& err) {
     rd.typeName.assign("pkg::msg::PoolType");
     rd.reliabilityKind = ReliabilityKind::RELIABLE;
     p.match_table().add_reader(rd);
-    CHECK(w->matched_reader_count() == 1u && readers.free_count() == RTPS_READER_PROXY_POOL - 1u,
+    CHECK(w->matched_reader_count() == 1u && readers.free_count() == readers.capacity() - 1u,
           "the SEDP match binds a proxy from the participant's pool");
 
     CHECK(p.delete_writer(w), "the writer is deleted");
-    CHECK(readers.free_count() == RTPS_READER_PROXY_POOL
+    CHECK(readers.free_count() == readers.capacity()
               && readers.reserved() == RTPS_MAX_USER_WRITERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
           "deleting the writer returns its proxies and its floor above the slot's");
     CHECK(p.delete_reader(r), "the reader is deleted");
-    CHECK(writers.free_count() == RTPS_WRITER_PROXY_POOL
+    CHECK(writers.free_count() == writers.capacity()
               && writers.reserved() == RTPS_MAX_USER_READERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
           "deleting the reader leaves its slot's floor reserved");
     return true;

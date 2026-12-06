@@ -188,6 +188,82 @@ bool tc_pool_8_4_1_1_005(std::string& err) {
     return true;
 }
 
+#if RTPS_PROXY_POOLS_GROW
+// TC-POOL-8.4.1.1-006: a list that may borrow but finds every free proxy
+// promised grows the pool by a block, up to its budget and no further; a
+// bound proxy keeps its address and value, and its index names it, across
+// the growth.
+bool tc_pool_8_4_1_1_006(std::string& err) {
+    ProxyPoolStorage<int, 4, 16> pool;
+    CHECK(pool.reserve(2u), "two floors of 1 must fit the static block of 4");
+    CHECK(pool.capacity() == 4u && pool.budget() == 16u, "the pool starts with its static block");
+
+    ProxyList busy = make_list(1u, 32u);
+    ProxyList quiet = make_list(1u, 32u);
+    std::vector<ProxyIndex> bound{};
+    std::vector<const int*> at{};
+    for (int i = 0; i < 15; ++i) {
+        CHECK(pool.may_bind(busy), "below the budget, busy may bind");
+        const ProxyIndex index = pool.bind(busy);
+        CHECK(index != kNoProxy, "busy binds its floor, then borrows and grows");
+        pool[index] = 100 + i;
+        bound.push_back(index);
+        at.push_back(&pool[index]);
+    }
+
+    CHECK(pool.capacity() == 16u, "the pool grew to its budget, a block at a time");
+    CHECK(pool.free_count() == 1u && pool.reserved() == 1u,
+          "the static block's last proxy stays promised to quiet");
+    CHECK(!pool.may_bind(busy) && pool.bind(busy) == kNoProxy,
+          "at its budget the pool neither grows nor lends quiet's proxy");
+    CHECK(pool.bind(quiet) != kNoProxy, "quiet binds its floor");
+
+    CHECK(members(pool, busy) == bound, "busy iterates its proxies in bind order across blocks");
+    for (size_t i = 0; i < bound.size(); ++i) {
+        CHECK(&pool[bound[i]] == at[i] && *at[i] == 100 + static_cast<int>(i),
+              "a bound proxy keeps its address and value as the pool grows");
+    }
+
+    return true;
+}
+
+// TC-POOL-8.4.1.1-007: a proxy released from a grown block is bound again
+// before the pool grows further, and a list within its floor never grows the
+// pool; a floor larger than the free proxies grows the pool at reserve(),
+// within its budget.
+bool tc_pool_8_4_1_1_007(std::string& err) {
+    ProxyPoolStorage<int, 2, 8> pool;
+    CHECK(pool.reserve(2u), "two floors of 1 fill the static block of 2");
+
+    ProxyList a = make_list(1u, 8u);
+    ProxyList b = make_list(1u, 8u);
+    CHECK(pool.bind(a) != kNoProxy && pool.bind(b) != kNoProxy, "each list binds its floor");
+    CHECK(pool.capacity() == 2u, "floors bind from the static block without growing");
+
+    const ProxyIndex a1 = pool.bind(a);
+    const ProxyIndex a2 = pool.bind(a);
+    CHECK(a1 != kNoProxy && a2 != kNoProxy && pool.capacity() == 4u,
+          "a borrows two proxies from one grown block");
+    CHECK(pool.release(a, a1), "a releases a borrowed proxy");
+    CHECK(pool.bind(b) == a1 && pool.capacity() == 4u,
+          "b takes the released proxy before the pool grows again");
+
+    for (int i = 0; i < 4; ++i) {
+        CHECK(pool.bind(b) != kNoProxy, "b borrows from further blocks");
+    }
+
+    CHECK(pool.capacity() == 8u && a.count + b.count == 8u, "every proxy of the budget is bound");
+    CHECK(pool.bind(a) == kNoProxy, "at the budget with none free, a cannot bind");
+
+    ProxyPoolStorage<int, 2, 8> floors;
+    CHECK(floors.reserve(5u) && floors.capacity() == 6u && floors.reserved() == 5u,
+          "a floor of 5 grows the pool by two blocks and is held");
+    CHECK(!floors.reserve(4u) && floors.reserved() == 5u && floors.capacity() == 8u,
+          "a floor beyond the budget is refused and reserves nothing");
+    return true;
+}
+#endif
+
 }  // namespace
 
 void append_proxy_pool_tests(std::vector<TestCase>& tests) {
@@ -212,6 +288,17 @@ void append_proxy_pool_tests(std::vector<TestCase>& tests) {
                      "and reserved = unused floors hold through any sequence of binds and "
                      "releases.",
                      tc_pool_8_4_1_1_005});
+#if RTPS_PROXY_POOLS_GROW
+    tests.push_back({"TC-POOL-8.4.1.1-006",
+                     "a list that may borrow but finds every free proxy promised grows the pool "
+                     "a block at a time up to its budget; bound proxies keep their addresses, "
+                     "values and indices.",
+                     tc_pool_8_4_1_1_006});
+    tests.push_back({"TC-POOL-8.4.1.1-007",
+                     "a released proxy is bound again before the pool grows, and floors bind "
+                     "from the static block without growing it.",
+                     tc_pool_8_4_1_1_007});
+#endif
 }
 
 }  // namespace spec_test

@@ -51,12 +51,14 @@
  * ------------------------
  * The proxies of the user endpoints' matches live in two participant-wide
  * pools (proxy_pool.hpp): RTPS_READER_PROXY_POOL ReaderProxies for the user
- * writers and RTPS_WRITER_PROXY_POOL WriterProxies for the user readers. An
- * endpoint binds a proxy when it matches and returns it when it unmatches.
- * Every endpoint slot has RTPS_MIN_MATCHES_PER_ENDPOINT proxies reserved
- * from the start, created or not, so an endpoint's first matches never
- * depend on the order endpoints are created in or on what other endpoints
- * have borrowed; a static_assert proves the pools hold those floors. An
+ * writers and RTPS_WRITER_PROXY_POOL WriterProxies for the user readers,
+ * each a static block of RTPS_*_PROXY_POOL_BLOCK proxies and heap blocks up
+ * to that budget. An endpoint binds a proxy when it matches and returns it
+ * when it unmatches. Every endpoint slot has RTPS_MIN_MATCHES_PER_ENDPOINT
+ * proxies reserved in the static block from the start, created or not, so
+ * an endpoint's first matches never depend on the order endpoints are
+ * created in, on what other endpoints have borrowed, or on the heap; a
+ * static_assert proves the static blocks hold those floors. An
  * endpoint above its floor borrows unreserved proxies up to its cap
  * (RTPS_MAX_MATCHED_READERS / RTPS_MAX_MATCHED_WRITERS, or the config's own).
  * The SEDP builtin endpoints keep private pools of RTPS_MAX_PEERS proxies,
@@ -221,12 +223,25 @@ static_assert(RTPS_SHALLOW_WRITER_DEPTH >= 1 && RTPS_SHALLOW_WRITER_DEPTH <= RTP
 #  define RTPS_WRITER_PROXY_POOL (RTPS_MAX_USER_READERS * RTPS_MAX_MATCHED_WRITERS)
 #endif
 
+/// ReaderProxies (WriterProxies) in the static block of their pool; heap
+/// blocks of the same size follow up to RTPS_READER_PROXY_POOL
+/// (RTPS_WRITER_PROXY_POOL). Each defaults to its whole pool, one static
+/// block that never allocates. Smaller, it must be a power of two that
+/// divides the pool, and it must hold every endpoint slot's floor.
+#ifndef RTPS_READER_PROXY_POOL_BLOCK
+#  define RTPS_READER_PROXY_POOL_BLOCK RTPS_READER_PROXY_POOL
+#endif
+#ifndef RTPS_WRITER_PROXY_POOL_BLOCK
+#  define RTPS_WRITER_PROXY_POOL_BLOCK RTPS_WRITER_PROXY_POOL
+#endif
+
+// The floors are reserved from the static block, so they never wait on the heap.
 static_assert(
-    RTPS_READER_PROXY_POOL >= RTPS_MAX_USER_WRITERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
-    "RTPS_READER_PROXY_POOL cannot hold RTPS_MIN_MATCHES_PER_ENDPOINT for every writer slot");
+    RTPS_READER_PROXY_POOL_BLOCK >= RTPS_MAX_USER_WRITERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
+    "RTPS_READER_PROXY_POOL_BLOCK cannot hold RTPS_MIN_MATCHES_PER_ENDPOINT for every writer slot");
 static_assert(
-    RTPS_WRITER_PROXY_POOL >= RTPS_MAX_USER_READERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
-    "RTPS_WRITER_PROXY_POOL cannot hold RTPS_MIN_MATCHES_PER_ENDPOINT for every reader slot");
+    RTPS_WRITER_PROXY_POOL_BLOCK >= RTPS_MAX_USER_READERS * RTPS_MIN_MATCHES_PER_ENDPOINT,
+    "RTPS_WRITER_PROXY_POOL_BLOCK cannot hold RTPS_MIN_MATCHES_PER_ENDPOINT for every reader slot");
 static_assert(RTPS_MIN_MATCHES_PER_ENDPOINT <= RTPS_MAX_MATCHED_READERS
                   && RTPS_MIN_MATCHES_PER_ENDPOINT <= RTPS_MAX_MATCHED_WRITERS,
               "an endpoint's floor cannot exceed its cap");
@@ -1344,8 +1359,10 @@ private:
     // Proxies of the user endpoints' matches, bound and released as remote
     // endpoints match and unmatch. Declared before the endpoint storage
     // that binds from them.
-    ProxyPoolStorage<ReaderProxy, RTPS_READER_PROXY_POOL> reader_proxies_;
-    ProxyPoolStorage<WriterProxy, RTPS_WRITER_PROXY_POOL> writer_proxies_;
+    ProxyPoolStorage<ReaderProxy, RTPS_READER_PROXY_POOL_BLOCK, RTPS_READER_PROXY_POOL>
+        reader_proxies_;
+    ProxyPoolStorage<WriterProxy, RTPS_WRITER_PROXY_POOL_BLOCK, RTPS_WRITER_PROXY_POOL>
+        writer_proxies_;
 
     // Assembly slots of the user readers' fragmented samples; declared
     // before the reader storage, whose readers return their slots on
