@@ -23,12 +23,13 @@
 # A chip port may also define rosette_chip_add_image_outputs(<target>), which
 # rosette_add_image_outputs(<target>) calls to make a firmware image's
 # flashable files and console (the rp2 port: .uf2 and USB stdio); on a port
-# without one it does nothing. An OS port may likewise define
-# rosette_os_add_image_outputs(<target>), called first, to adjust how the image
-# links (FreeRTOS on the RP2040: the kernel's interrupt path in RAM); an
-# application that sets its own linker script does so before
-# rosette_add_image_outputs(). ROSETTE_CHIP_TEST_LIBRARIES names what the
-# platform contract test needs to start a second core, if the chip has one.
+# without one it does nothing. An OS port may name kernel functions for RAM in
+# the global properties ROSETTE_OS_RAM_LIBRARY and ROSETTE_OS_RAM_FUNCTIONS,
+# which a chip port that executes from flash links into RAM there (FreeRTOS on
+# the RP2040: the kernel's interrupt path); an application that sets its own
+# linker script does so before rosette_add_image_outputs().
+# ROSETTE_CHIP_TEST_LIBRARIES names what the platform contract test needs to
+# start a second core, if the chip has one.
 #
 # Output: STATIC library target `rosette_platform`. It compiles the chip layer
 # and WallClock, and carries PUBLIC ROSETTE_OS_<OS> / ROSETTE_CHIP_<CHIP>
@@ -73,10 +74,6 @@ endif()
 
 # Makes <target>'s flashable outputs and console, as its chip port defines them.
 function(rosette_add_image_outputs target)
-  if(COMMAND rosette_os_add_image_outputs)
-    rosette_os_add_image_outputs(${target})
-  endif()
-
   if(COMMAND rosette_chip_add_image_outputs)
     rosette_chip_add_image_outputs(${target})
   endif()

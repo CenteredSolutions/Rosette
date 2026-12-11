@@ -16,8 +16,8 @@
  *
  * Event::signal_from_isr() runs from RAM (ROSETTE_RAM_FUNCTION). On the
  * RP2040 kernel port, the kernel functions it reaches run from RAM too
- * (rp2_kernel_ram_placement.cmake beside this file), so an interrupt wakes a
- * task with no flash fetch on the way.
+ * (ROSETTE_OS_RAM_FUNCTIONS in port.cmake beside this file), so an interrupt
+ * wakes a task with no flash fetch on the way.
  */
 
 #pragma once
