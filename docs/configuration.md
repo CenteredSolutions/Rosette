@@ -77,6 +77,7 @@ board differently, such as with another OS port or rewired pins.
 | `ROSETTE_WIZNET_RST` | GPIO number | the board's | WIZnet reset pin |
 | `ROSETTE_WIZNET_INT` | GPIO number | the board's | WIZnet interrupt pin, which wakes the firmware when a datagram arrives |
 | `ROSETTE_LED_PIN` | GPIO number | the board's | Status LED pin |
+| `ROSETTE_RAM_CODE` | list of `os`, `rtps_rx`, `wiznet_rx`, or empty | `os` | Code groups that run from RAM instead of flash on `rp2` ([code in RAM](mcu_memory_model.md#code-in-ram-rosette_ram_code)) |
 | `ROSETTE_MCU_OPT_LEVEL` | `s`, `2`, `3` | `s` | Compiler `-O` level for Release and RelWithDebInfo builds on `rp2` |
 
 ## FreeRTOS

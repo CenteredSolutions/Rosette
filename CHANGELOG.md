@@ -5,6 +5,17 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
+## [Unreleased]
+
+### Added
+
+- The `ROSETTE_RAM_CODE` CMake option selects code that an RP2040 or RP2350 image
+  runs from RAM instead of flash: `os` (the FreeRTOS kernel's interrupt path, the
+  default), `rtps_rx` (the RTPS receive path), and `wiznet_rx` (the WIZnet
+  driver's receive path). With both receive groups, steady service calls on an
+  RP2040 answer about 0.6 ms faster for 18 KB of RAM; see
+  [docs/mcu_memory_model.md](docs/mcu_memory_model.md#code-in-ram-rosette_ram_code).
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

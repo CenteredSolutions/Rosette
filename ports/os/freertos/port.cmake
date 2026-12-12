@@ -8,8 +8,9 @@
 # directory, after the chip port. Every target that links `rosette_platform`
 # finds this directory's rosette_os_port.hpp through platform.hpp, and links
 # the kernel, `freertos_kernel`. On the RP2040 and RP2350 kernel ports it
-# names the kernel's interrupt path in ROSETTE_OS_RAM_FUNCTIONS, which the
-# chip port links into RAM.
+# registers the kernel's interrupt path as the `os` RAM code group
+# (cmake/rosette_ram_code.cmake), which the chip port links into RAM when
+# ROSETTE_RAM_CODE selects it.
 #
 # The kernel comes from FREERTOS_KERNEL_PATH (environment or -D) when set, or
 # is fetched. Its configuration is the board's: FreeRTOSConfig.h is found in
@@ -179,7 +180,7 @@ endif()
 
 if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM_NTZ")
 
-  # The kernel's interrupt path runs from RAM. The chip port's
+  # The kernel's interrupt path is the `os` RAM code group. The chip port's
   # rosette_chip_add_image_outputs() places these functions
   # (ports/chip/rp2/linker_ram_placement.cmake); naming them is the kernel's
   # side. Each port's list is every kernel function an interrupt reaches on
@@ -258,9 +259,8 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM
   # sections let --gc-sections drop the kernel functions an image never calls.
   target_compile_options(freertos_kernel PRIVATE -ffunction-sections)
   target_compile_options(freertos_kernel_port PRIVATE -ffunction-sections)
-  set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_LIBRARY freertos_kernel)
   if(FREERTOS_PORT STREQUAL "GCC_RP2040")
-    set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
+    rosette_ram_code_group(os LIBRARY freertos_kernel FUNCTIONS
       xPortPendSVHandler isr_pendsv xPortSysTickHandler isr_systick
       prvFIFOInterruptHandler vYieldCore
       ulSetInterruptMaskFromISR vClearInterruptMaskFromISR vPortRecursiveLock
@@ -273,7 +273,7 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM
       xQueueGenericSendFromISR prvCopyDataToQueue
       vListInsertEnd vListInsert uxListRemove)
   else()
-    set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
+    rosette_ram_code_group(os LIBRARY freertos_kernel FUNCTIONS
       PendSV_Handler isr_pendsv SysTick_Handler isr_systick
       prvDoorbellInterruptHandler vYieldCore vPortValidateInterruptPriority
       ulSetInterruptMask vClearInterruptMask vPortRecursiveLock
