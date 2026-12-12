@@ -7,6 +7,7 @@
 # directory, after the `rosette_platform` target exists; prelude.cmake beside
 # this file has already included the Pico SDK, before project(). Outputs:
 #   chip_rp2.cpp                  clock, unique id, boot nonce, GPIO interrupts, bare-metal sync hooks
+#   rosette_chip_port.hpp         ROSETTE_RAM_FUNCTION(): the SDK's .time_critical sections
 #   rp2_flash.c                   the flash hooks (flash.hpp), for every OS
 #   rp2_newlib_time.c             newlib clock_gettime() / _gettimeofday()
 #   nothrow_operator_new.cpp      `new (std::nothrow)` over malloc, beside the SDK's
@@ -17,7 +18,9 @@
 #   ROSETTE_CHIP_STORAGE_SOURCES  the LittleFS volume in the board's flash region
 #                                 (needs the board's board_config.h)
 #   rosette_chip_add_image_outputs(<target>)
-#                                 the .uf2 / .hex / .bin images, and stdio over USB
+#                                 the .uf2 / .hex / .bin images, stdio over USB, and
+#                                 the OS port's ROSETTE_OS_RAM_FUNCTIONS linked into
+#                                 RAM (linker_ram_placement.cmake)
 #   ROSETTE_CHIP_TEST_LIBRARIES   pico_multicore, for the platform contract test's
 #                                 second core
 #   ROSETTE_CHIP_BASE_HEADERS     pico_base_headers, for a third-party configuration
@@ -67,7 +70,14 @@ set(ROSETTE_CHIP_STORAGE_SOURCES ${ROSETTE_PORT_DIR}/rp2_littlefs_region.cpp)
 set(ROSETTE_CHIP_TEST_LIBRARIES pico_multicore)
 set(ROSETTE_CHIP_BASE_HEADERS pico_base_headers)
 
+# The SDK's default-script directory, which an application may set before
+# pico_sdk_init(); the SDK promotes it to that caller's scope, which an
+# application's rosette_add_image_outputs() call may not share.
+set_property(GLOBAL PROPERTY ROSETTE_RP2_LINKER_SCRIPT_PATH "${PICO_LINKER_SCRIPT_PATH}")
+include("${ROSETTE_PORT_DIR}/linker_ram_placement.cmake")
+
 function(rosette_chip_add_image_outputs target)
+  _rosette_rp2_place_os_functions_in_ram(${target})
   pico_enable_stdio_usb(${target} 1)
   pico_enable_stdio_uart(${target} 0)
   pico_add_extra_outputs(${target})
