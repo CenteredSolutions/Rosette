@@ -71,12 +71,16 @@ function(_rosette_rp2_place_os_functions_in_ram target)
     return()
   endif()
 
+  # The binary type the SDK links the target as: its own, else the default
+  # pico_standard_link derives from PICO_NO_FLASH, PICO_COPY_TO_RAM and the
+  # like in its own directory scope, which it does not promote to callers.
   get_target_property(_type ${target} PICO_TARGET_BINARY_TYPE)
   if(NOT _type)
-    set(_type "${PICO_DEFAULT_BINARY_TYPE}")
+    get_target_property(_link_dir pico_standard_link SOURCE_DIR)
+    get_directory_property(_type DIRECTORY "${_link_dir}" DEFINITION PICO_DEFAULT_BINARY_TYPE)
   endif()
 
-  if(_type AND NOT _type STREQUAL "default")
+  if(NOT _type STREQUAL "default")
     return()
   endif()
 
