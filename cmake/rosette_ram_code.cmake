@@ -37,7 +37,13 @@
 
 include_guard(GLOBAL)
 
-set(ROSETTE_RAM_CODE "os" CACHE STRING
+# A board's board.cmake may set ROSETTE_RAM_CODE_DEFAULT to the groups its
+# chip has RAM for; -DROSETTE_RAM_CODE overrides it.
+if(NOT DEFINED ROSETTE_RAM_CODE_DEFAULT)
+  set(ROSETTE_RAM_CODE_DEFAULT "os")
+endif()
+
+set(ROSETTE_RAM_CODE "${ROSETTE_RAM_CODE_DEFAULT}" CACHE STRING
   "Code groups to run from RAM on a chip that executes from flash: os, rtps_rx, wiznet_rx (semicolon list)")
 
 # Registers group <name>: FUNCTIONS named within static library LIBRARY,
