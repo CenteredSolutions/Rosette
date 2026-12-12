@@ -24,6 +24,14 @@ version may change the public API.
   `RMW_ROSETTE_HEAP_BUDGET` (64 MiB, half each for written and received samples).
   `RMW_ROSETTE_HEAP_SAMPLES` controls this and is off
   for firmware. A NACK_FRAG on a host can name any fragment of a sample.
+- The `ROSETTE_RAM_CODE` CMake option selects code that an RP2040 or RP2350 image
+  runs from RAM instead of flash: `os` (the FreeRTOS kernel's interrupt path, the
+  default), `rtps_rx` (the RTPS receive path), and `wiznet_rx` (the WIZnet
+  driver's receive path). The RP2350 boards select both receive groups by
+  default, which answers service calls 13 to 23 percent faster for about 17 KB of
+  RAM; see [docs/mcu_memory_model.md](docs/mcu_memory_model.md#code-in-ram-rosette_ram_code).
+- `examples/led_files` links its image through `rosette_add_image_outputs()`, as
+  the other examples do, so it gets the chip port's code placement.
 
 ### Fixed
 

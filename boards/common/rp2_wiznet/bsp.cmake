@@ -21,6 +21,31 @@ target_include_directories(rosette_bsp PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${ROSETT
 
 if(ROSETTE_NET_STACK STREQUAL "wiznet")
   target_sources(rosette_bsp PRIVATE ${CMAKE_CURRENT_LIST_DIR}/wiznet_board_network.cpp)
+
+  # The driver's receive path, the `wiznet_rx` RAM code group
+  # (cmake/rosette_ram_code.cmake): from the socket's recv_from() through the
+  # chip's register and RX-ring reads, the interrupt re-arm, and the ARP cache
+  # refresh a received datagram makes; about 3 KB on the RP2040. The driver
+  # is templates over the chip and bus, compiled here, so each name is its
+  # mangled input section with the template arguments left as `*`; the ARP
+  # cache is plain code in rosette_net and moves whole. The SPI transfers are
+  # the SDK's, already in RAM.
+  set(_wiznet "_ZN7rosette3net6wiznet")
+  set(_device "${_wiznet}12WiznetDeviceI*EE")
+  rosette_ram_code_group(wiznet_rx LIBRARY rosette_bsp FUNCTIONS
+    "${_wiznet}15WiznetUdpSocketI*EE9recv_from*"
+    "${_wiznet}20WiznetSocketProviderI*EE13wait_readable*"
+    "${_wiznet}20WiznetSocketProviderI*EE19rearm_rx_interrupts*"
+    "${_device}4read*" "${_device}5write*"
+    "${_device}7read_u8*" "${_device}8read_u16*" "${_device}15read_u16_stable*"
+    "${_device}8write_u8*" "${_device}9write_u16*"
+    "${_device}9ring_read*" "${_device}23socket_rx_received_size*"
+    "${_device}26set_socket_rx_read_pointer*" "${_device}20issue_socket_command*"
+    "${_device}22clear_socket_interrupt*"
+    "${_wiznet}17WiznetArpResolverI*EE10heard_from*"
+    "${_wiznet}17WiznetArpResolverI*EE18sync_config_locked*"
+    "_ZNK7rosette3net6wiznet17WiznetArpResolverI*EE8next_hop*"
+    SOURCES ${ROSETTE_ROOT}/ports/net/wiznet/arp_cache.cpp)
 elseif(ROSETTE_NET_STACK STREQUAL "freertos_tcp")
   target_sources(rosette_bsp PRIVATE ${CMAKE_CURRENT_LIST_DIR}/wiznet_macraw_interface.cpp)
 else()

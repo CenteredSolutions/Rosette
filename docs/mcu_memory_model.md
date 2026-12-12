@@ -394,6 +394,71 @@ a full 4096-octet sample), the reader
 requests the dropped fragments with NACK_FRAG and the sample still arrives, one
 writer heartbeat period later.
 
+### Code in RAM (`ROSETTE_RAM_CODE`)
+
+The RP2040 and RP2350 execute code in place from QSPI flash through a 16 KB
+XIP cache, and an instruction fetch that misses the cache stalls for the flash
+read. Moving a hot path into RAM removes those stalls and spends RAM that the
+tables and pools above no longer have. `ROSETTE_RAM_CODE` lists the named groups
+of code to move, from `cmake/rosette_ram_code.cmake`:
+
+| Group | Code | RAM (RP2040, W5100S) |
+| --- | --- | ---: |
+| `os` | the FreeRTOS kernel's interrupt path, on the `GCC_RP2040` kernel port | 1.6 KB (2.7 KB dual-core) |
+| `rtps_rx` | the participant driver's receive loop, message parsing, the stateful reader, sequence windows, held changes, reader proxies, and the buffer pool | 15.1 KB |
+| `wiznet_rx` | the WIZnet driver's `recv_from()`, register and RX-ring reads, interrupt re-arm, and the ARP cache refresh a datagram makes | 2.9 KB |
+
+The default is `os`; the RP2350 boards (`w5100s-evb-pico2`, `w6100-evb-pico2`,
+`w6300-evb-pico2`) default to `rtps_rx;wiznet_rx` through
+`ROSETTE_RAM_CODE_DEFAULT` in their `board.cmake`. Interrupt handlers that must
+run while flash is being programmed are `ROSETTE_RAM_FUNCTION` in their source
+and always run from RAM, whatever the list says. A chip that already runs from
+RAM, a host build, and a `copy_to_ram` or `no_flash` image ignore the option.
+
+Select `rtps_rx` and `wiznet_rx` together or not at all. Each run below is a
+10-minute soak with 90 simulated DDS participants on the network (Fast DDS,
+with participants leaving and joining), measured from a stock `rclpy` client;
+the runs alternate the two images (ABBA).
+
+| Board, firmware | Calls (p50) | Receive path in flash | Receive path in RAM | RAM |
+| --- | --- | ---: | ---: | ---: |
+| W5100S-EVB-Pico2 (RP2350, bare metal), `examples/led_files` | `SetLed` | 1.49, 1.51 ms | 1.17, 1.14 ms | +17.4 KB |
+| | `GetFile` (16 B) | 4.12, 4.13 ms | 3.58, 3.62 ms | |
+| | `ListFiles` | 3.00, 3.01 ms | 2.54, 2.53 ms | |
+| RP2040 + W5100S (FreeRTOS, one core), a service firmware | six steady services | 4.73 to 5.02 ms (six runs) | 4.17, 4.37 ms | +18 KB |
+
+On the RP2350 every call is 13 to 23 percent faster, `SetLed`'s p99 drops from
+about 10.8 to 8.2 ms, and the board answered 11 percent more calls in the same
+time. On the RP2040 either receive group alone measured the same as `os`: the
+loop's code and the kernel code it calls together overflow the XIP cache, and
+only moving all of it stops the evictions. The RP2040's p99 did not change; on
+that bench it is set by the host.
+
+- **RP2350**: the boards' default. 17 KB of 520 KB costs little.
+- **RP2040**: 18 KB of 264 KB comes out of the participant's tables and buffer
+  pools. Select `os;rtps_rx;wiznet_rx` where service latency matters more than
+  capacity.
+
+Set it on the configure line, or in the application's `CMakeLists.txt` before
+it adds Rosette (a board sets `ROSETTE_RAM_CODE_DEFAULT` instead, so that a
+configure-line value still wins):
+
+```cmake
+set(ROSETTE_RAM_CODE "os;rtps_rx;wiznet_rx" CACHE STRING "")
+```
+
+```sh
+cmake -S . -B build -DROSETTE_BOARD=w5100s-evb-pico2 "-DROSETTE_RAM_CODE=os;rtps_rx;wiznet_rx"
+```
+
+The rp2 chip port links each image with a rewritten linker script,
+`<target>_ram_placement.ld` in the target's build directory, whose first lines
+name the groups it placed; a name the build does not register (a typo, or
+`os` on a bare-metal board) is skipped. `arm-none-eabi-nm` then shows the moved
+functions at `0x2000xxxx`, and `arm-none-eabi-size -A` shows `.data` grown by
+the group's cost. [PORTING.md](../PORTING.md) describes how a port or library
+registers a group of its own.
+
 ### Low-level macros
 
 Both paths end in these preprocessor definitions, which the headers read. Set

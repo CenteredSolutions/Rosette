@@ -18,6 +18,13 @@
 #                                  and the participant driver that runs it
 # A consumer also compiles one log backend (src/rtps/rtps_stdio_log.cpp or
 # src/rtps/rtps_stderr_log.cpp) unless its log level is 0.
+#
+# The files a received datagram runs through, from the driver's receive loop to
+# the reader that keeps the sample and the writer state an ACKNACK updates, are
+# the `rtps_rx` RAM code group (cmake/rosette_ram_code.cmake): about 14 KB of
+# code on the RP2040. Discovery (SPDP, SEDP, matching), fragment reassembly, and
+# the writer's send path are not in it; neither is the socket driver, whose
+# templates compile into the board's network source.
 
 if(NOT DEFINED ROSETTE_ROOT)
   get_filename_component(ROSETTE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." REALPATH)
@@ -50,3 +57,15 @@ set(ROSETTE_RTPS_IO_SOURCES
   ${ROSETTE_ROOT}/src/rtps/participant_driver.cpp
   ${ROSETTE_ROOT}/src/rtps/transport.cpp
 )
+
+include(${CMAKE_CURRENT_LIST_DIR}/rosette_ram_code.cmake)
+rosette_ram_code_group(rtps_rx SOURCES
+  ${ROSETTE_ROOT}/src/rtps/participant_driver.cpp
+  ${ROSETTE_ROOT}/src/rtps/transport.cpp
+  ${ROSETTE_ROOT}/src/rtps/message_parser.cpp
+  ${ROSETTE_ROOT}/src/rtps/stateful_reader.cpp
+  ${ROSETTE_ROOT}/src/rtps/writer_proxy.cpp
+  ${ROSETTE_ROOT}/src/rtps/held_changes.cpp
+  ${ROSETTE_ROOT}/src/rtps/sn_window.cpp
+  ${ROSETTE_ROOT}/src/rtps/reader_proxy.cpp
+  ${ROSETTE_ROOT}/src/rtps/buf_pool.cpp)

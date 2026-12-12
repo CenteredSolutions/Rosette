@@ -6,9 +6,9 @@
 # Included by cmake/rosette_platform.cmake with ROSETTE_PORT_DIR set to this
 # directory, after the chip port. Every target that links `rosette_platform`
 # finds this directory's rosette_os_port.hpp through platform.hpp, and links
-# the kernel, `freertos_kernel`. On the RP2040 kernel port it names the
-# kernel's interrupt path in ROSETTE_OS_RAM_FUNCTIONS, which the chip port
-# links into RAM.
+# the kernel, `freertos_kernel`. On the RP2040 kernel port it registers the
+# kernel's interrupt path as the `os` RAM code group (cmake/rosette_ram_code.cmake),
+# which the chip port links into RAM when ROSETTE_RAM_CODE selects it.
 #
 # The kernel comes from FREERTOS_KERNEL_PATH (environment or -D) when set, or
 # is fetched. Its configuration is the board's: FreeRTOSConfig.h is found in
@@ -98,7 +98,7 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040")
     FREE_RTOS_KERNEL_SMP=1
     PICO_CONFIG_RTOS_ADAPTER_HEADER=${_rf_kernel_dir}/portable/ThirdParty/GCC/RP2040/include/freertos_sdk_config.h)
 
-  # The kernel's interrupt path runs from RAM. The chip port's
+  # The kernel's interrupt path is the `os` RAM code group. The chip port's
   # rosette_chip_add_image_outputs() places these functions
   # (ports/chip/rp2/linker_ram_placement.cmake); naming them is the kernel's
   # side. The list is every kernel function an interrupt reaches on this port,
@@ -147,8 +147,7 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040")
   # --gc-sections drop the kernel functions an image never calls.
   target_compile_options(freertos_kernel PRIVATE -ffunction-sections)
   target_compile_options(freertos_kernel_port PRIVATE -ffunction-sections)
-  set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_LIBRARY freertos_kernel)
-  set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
+  rosette_ram_code_group(os LIBRARY freertos_kernel FUNCTIONS
     xPortPendSVHandler isr_pendsv xPortSysTickHandler isr_systick
     prvFIFOInterruptHandler vYieldCore
     ulSetInterruptMaskFromISR vClearInterruptMaskFromISR vPortRecursiveLock
