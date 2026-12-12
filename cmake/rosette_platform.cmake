@@ -23,10 +23,11 @@
 # A chip port may also define rosette_chip_add_image_outputs(<target>), which
 # rosette_add_image_outputs(<target>) calls to make a firmware image's
 # flashable files and console (the rp2 port: .uf2 and USB stdio); on a port
-# without one it does nothing. An OS port may name kernel functions for RAM in
-# the global properties ROSETTE_OS_RAM_LIBRARY and ROSETTE_OS_RAM_FUNCTIONS,
-# which a chip port that executes from flash links into RAM there (FreeRTOS on
-# the RP2040: the kernel's interrupt path); an application that sets its own
+# without one it does nothing. Any part of the build may register code that a
+# chip executing from flash runs from RAM, as a named group
+# (cmake/rosette_ram_code.cmake: the FreeRTOS kernel's interrupt path, the RTPS
+# receive path); a chip port that executes from flash links the groups
+# ROSETTE_RAM_CODE selects into RAM there. An application that sets its own
 # linker script does so before rosette_add_image_outputs().
 # ROSETTE_CHIP_TEST_LIBRARIES names what the platform contract test needs to
 # start a second core, if the chip has one.
@@ -46,6 +47,7 @@ if(NOT DEFINED ROSETTE_ROOT)
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/rosette_ports.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/rosette_ram_code.cmake)
 rosette_require_port(_rp_os_port os "${ROSETTE_OS}" ROSETTE_OS)
 rosette_require_port(_rp_chip_port chip "${ROSETTE_CHIP}" ROSETTE_CHIP)
 
