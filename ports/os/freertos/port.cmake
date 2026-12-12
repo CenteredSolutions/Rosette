@@ -101,47 +101,64 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040")
   # The kernel's interrupt path runs from RAM. The chip port's
   # rosette_chip_add_image_outputs() places these functions
   # (ports/chip/rp2/linker_ram_placement.cmake); naming them is the kernel's
-  # side. Each is every kernel function an interrupt reaches on this port,
-  # read from the disassembly of a MinSizeRel dual-core image. At -Os the
+  # side. The list is every kernel function an interrupt reaches on this port,
+  # read from the call graph of MinSizeRel single- and dual-core images. A
+  # handler is listed under both of its names: with
+  # configUSE_DYNAMIC_EXCEPTION_HANDLERS 0 (or a FreeRTOSConfig.h that aliases
+  # them, as boards/common/freertos/ does) portmacro.h compiles
+  # xPortPendSVHandler as isr_pendsv, and a name the image lacks costs
+  # nothing. At -Os the
   # compiler keeps a `static inline` helper with several callers out of line
   # (each translation unit its own copy, all matched by name), so the port's
   # lock helper is listed; a function it does inline has no section and needs
   # no entry:
   #
-  # | Source           | Functions                                          | Reached from                |
-  # |------------------|----------------------------------------------------|-----------------------------|
-  # | portable port.c  | xPortPendSVHandler, xPortSysTickHandler,           | the exceptions and the      |
-  # |                  | prvFIFOInterruptHandler, vYieldCore,               | cross-core yield            |
-  # |                  | ulSetInterruptMaskFromISR,                         |                             |
-  # |                  | vClearInterruptMaskFromISR                         |                             |
-  # | portmacro.h      | vPortRecursiveLock                                 | every ISR critical section  |
-  # | tasks.c          | vTaskSwitchContext, xTaskGetCurrentTaskHandle      | PendSV                      |
-  # | tasks.c          | xTaskIncrementTick, prvAddCurrentTaskToDelayedList,| SysTick                     |
-  # |                  | prvResetNextTaskUnblockTime                        |                             |
-  # | tasks.c          | vTaskEnterCriticalFromISR, vTaskExitCriticalFromISR| SysTick, xQueueGiveFromISR  |
-  # | tasks.c          | xTaskRemoveFromEventList, prvYieldForTask,         | xQueueGiveFromISR           |
-  # |                  | uxTaskGetNumberOfTasks                             |                             |
-  # | queue.c          | xQueueGiveFromISR                                  | Event::signal_from_isr()    |
-  # | list.c           | vListInsertEnd, vListInsert, uxListRemove          | all of the above            |
+  # | Source         | Functions                                     | Reached from               |
+  # |----------------|-----------------------------------------------|----------------------------|
+  # | port.c         | xPortPendSVHandler (isr_pendsv),              | the exceptions             |
+  # |                | xPortSysTickHandler (isr_systick)             |                            |
+  # | port.c         | prvFIFOInterruptHandler, vYieldCore,          | the cross-core FIFO        |
+  # |                | ulSetInterruptMaskFromISR,                    |                            |
+  # |                | vClearInterruptMaskFromISR                    |                            |
+  # | portmacro.h    | vPortRecursiveLock                            | every ISR critical section |
+  # | tasks.c        | vTaskSwitchContext, xTaskGetCurrentTaskHandle | PendSV                     |
+  # | tasks.c        | xTaskIncrementTick,                           | SysTick                    |
+  # |                | prvAddCurrentTaskToDelayedList,               |                            |
+  # |                | prvResetNextTaskUnblockTime                   |                            |
+  # | tasks.c        | vTaskEnterCriticalFromISR,                    | SysTick, xQueueGiveFromISR |
+  # |                | vTaskExitCriticalFromISR                      |                            |
+  # | tasks.c        | xTaskRemoveFromEventList, prvYieldForTask,    | xQueueGiveFromISR          |
+  # |                | uxTaskGetNumberOfTasks                        |                            |
+  # | queue.c        | xQueueGiveFromISR                             | Event::signal_from_isr()   |
+  # | event_groups.c | xEventGroupSetBitsFromISR                     | FIFO interrupt, one core   |
+  # | timers.c       | xTimerPendFunctionCallFromISR                 | xEventGroupSetBitsFromISR  |
+  # | queue.c        | xQueueGenericSendFromISR,                     | xTimerPendFunctionCall-    |
+  # |                | prvCopyDataToQueue                            | FromISR                    |
+  # | list.c         | vListInsertEnd, vListInsert, uxListRemove     | all of the above           |
   #
-  # Two calls on these paths stay in flash: vApplicationStackOverflowHook,
-  # which runs only on a detected overflow, and the SDK's __wrap_memset that
-  # xTaskIncrementTick calls to clear its per-core yield flags, which is
-  # outside the kernel library and forwards to the boot ROM.
+  # Some calls on these paths stay in flash: vApplicationStackOverflowHook,
+  # which runs only on a detected overflow; prvCopyDataToQueue's mutex branch
+  # (xTaskPriorityDisinherit), which the timer queue never takes; and the
+  # SDK's __wrap_memset and __wrap_memcpy, which are outside the kernel
+  # library and forward to the boot ROM.
   #
-  # Cost: about 2.7 KB of RAM in .data; flash shrinks, since per-function
-  # sections let --gc-sections drop the kernel functions an image never calls.
+  # Cost, in .data: about 1.6 KB of RAM on a single-core image and 2.7 KB on
+  # a dual-core one; flash shrinks, since per-function sections let
+  # --gc-sections drop the kernel functions an image never calls.
   target_compile_options(freertos_kernel PRIVATE -ffunction-sections)
   target_compile_options(freertos_kernel_port PRIVATE -ffunction-sections)
   set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_LIBRARY freertos_kernel)
   set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
-    xPortPendSVHandler xPortSysTickHandler prvFIFOInterruptHandler vYieldCore
+    xPortPendSVHandler isr_pendsv xPortSysTickHandler isr_systick
+    prvFIFOInterruptHandler vYieldCore
     ulSetInterruptMaskFromISR vClearInterruptMaskFromISR vPortRecursiveLock
     vTaskSwitchContext xTaskGetCurrentTaskHandle
     xTaskIncrementTick prvAddCurrentTaskToDelayedList prvResetNextTaskUnblockTime
     vTaskEnterCriticalFromISR vTaskExitCriticalFromISR
     xTaskRemoveFromEventList prvYieldForTask uxTaskGetNumberOfTasks
     xQueueGiveFromISR
+    xEventGroupSetBitsFromISR xTimerPendFunctionCallFromISR
+    xQueueGenericSendFromISR prvCopyDataToQueue
     vListInsertEnd vListInsert uxListRemove)
 endif()
 

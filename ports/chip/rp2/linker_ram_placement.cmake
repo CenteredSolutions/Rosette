@@ -80,11 +80,20 @@ function(_rosette_rp2_place_os_functions_in_ram target)
     return()
   endif()
 
+  # The script the SDK would link with: the target's own, else memmap_default.ld
+  # from PICO_LINKER_SCRIPT_PATH, as the SDK's pico_standard_link selects it.
   get_target_property(_source ${target} PICO_TARGET_LINKER_SCRIPT)
   if(NOT _source)
-    set(_source "${PICO_SDK_PATH}/src/rp2_common/pico_crt0/${PICO_CHIP}/memmap_default.ld")
+    get_property(_dir GLOBAL PROPERTY ROSETTE_RP2_LINKER_SCRIPT_PATH)
+    if(NOT _dir)
+      set(_dir "${PICO_SDK_PATH}/src/rp2_common/pico_crt0/${PICO_CHIP}")
+    endif()
+
+    set(_source "${_dir}/memmap_default.ld")
   endif()
 
+  # Editing the source script regenerates the rewritten copy.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}")
   file(READ "${_source}" _script)
 
   list(TRANSFORM _functions PREPEND ".text." OUTPUT_VARIABLE _sections)
@@ -103,9 +112,10 @@ function(_rosette_rp2_place_os_functions_in_ram target)
     "        *(.text*)\n"
     "        *(EXCLUDE_FILE(${_archive}) .text*)\n"
     "${_source}")
+  set(_rest "    .${_library}_text : {\n        ${_archive}(.text*)\n    } > FLASH\n")
   _rosette_rp2_ram_replace(_script
     "    __etext = LOADADDR(.data);\n"
-    "    __etext = LOADADDR(.data);\n\n    .${_library}_text : {\n        ${_archive}(.text*)\n    } > FLASH\n"
+    "    __etext = LOADADDR(.data);\n\n${_rest}"
     "${_source}")
 
   set(_out "${CMAKE_CURRENT_BINARY_DIR}/${target}_ram_placement.ld")

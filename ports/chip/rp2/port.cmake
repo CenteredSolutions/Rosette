@@ -70,6 +70,10 @@ set(ROSETTE_CHIP_STORAGE_SOURCES ${ROSETTE_PORT_DIR}/rp2_littlefs_region.cpp)
 set(ROSETTE_CHIP_TEST_LIBRARIES pico_multicore)
 set(ROSETTE_CHIP_BASE_HEADERS pico_base_headers)
 
+# The SDK's default-script directory, which an application may set before
+# pico_sdk_init(); the SDK promotes it to that caller's scope, which an
+# application's rosette_add_image_outputs() call may not share.
+set_property(GLOBAL PROPERTY ROSETTE_RP2_LINKER_SCRIPT_PATH "${PICO_LINKER_SCRIPT_PATH}")
 include("${ROSETTE_PORT_DIR}/linker_ram_placement.cmake")
 
 function(rosette_chip_add_image_outputs target)
