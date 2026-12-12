@@ -44,10 +44,12 @@ Three choices follow from this layout:
   and `ROSETTE_NET_STACK`, so an out-of-tree port needs no edit to Rosette. A chip port's `port.cmake` may define
   `rosette_chip_add_image_outputs(target)`, which `rosette_add_image_outputs(target)` calls (the rp2 port: .uf2
   files and USB stdio), so the root CMakeLists and the examples name no chip SDK function. Code placement splits
-  the same way: the OS port says *what* runs from RAM, and the chip port says *how*. An OS port's `port.cmake`
-  may name kernel functions in the global properties `ROSETTE_OS_RAM_LIBRARY` (a static library target compiled
-  with `-ffunction-sections`) and `ROSETTE_OS_RAM_FUNCTIONS`; a chip port that executes from flash links them into
-  RAM from `rosette_chip_add_image_outputs()` (FreeRTOS on the RP2040 kernel port names its interrupt path, and
+  the same way: the code's owner says *what* runs from RAM, and the chip port says *how*. An OS port, or any other
+  part of the build, registers its hot code as a named group with `rosette_ram_code_group()`
+  (`cmake/rosette_ram_code.cmake`): functions in a static library compiled with `-ffunction-sections`, whole
+  source files, or both. A chip port that executes from flash links the groups the `ROSETTE_RAM_CODE` option
+  selects into RAM from `rosette_chip_add_image_outputs()` (the FreeRTOS RP2040 kernel port registers its
+  interrupt path as `os`, the RTPS core its receive path as `rtps_rx`, and
   `ports/chip/rp2/linker_ram_placement.cmake` rewrites the linker script). An application that sets its own
   linker script does so before `rosette_add_image_outputs()`.
 

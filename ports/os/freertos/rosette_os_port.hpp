@@ -15,9 +15,10 @@
  * semaphores already serialize across cores.
  *
  * Event::signal_from_isr() runs from RAM (ROSETTE_RAM_FUNCTION). On the
- * RP2040 kernel port, the kernel functions it reaches run from RAM too
- * (ROSETTE_OS_RAM_FUNCTIONS in port.cmake beside this file), so an interrupt
- * wakes a task with no flash fetch on the way.
+ * RP2040 kernel port, the kernel functions it reaches run from RAM too when
+ * the build selects the `os` RAM code group (port.cmake beside this file, and
+ * cmake/rosette_ram_code.cmake), so an interrupt wakes a task with no flash
+ * fetch on the way.
  */
 
 #pragma once

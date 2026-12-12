@@ -1,20 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# ports/chip/rp2/linker_ram_placement.cmake — links functions the OS port
-# names into RAM on an image that executes in place from flash.
+# ports/chip/rp2/linker_ram_placement.cmake — links the RAM code groups that
+# ROSETTE_RAM_CODE selects (cmake/rosette_ram_code.cmake) into RAM on an image
+# that executes in place from flash.
 #
 # The RP2040 and RP2350 execute in place from QSPI flash through a 16 KB XIP
-# cache. An interrupt that misses the cache stalls for the QSPI fetch, and on a
+# cache. Code that misses the cache stalls for the QSPI fetch, and on a
 # dual-core image the two cores miss on each other's behalf. Rosette's own
-# interrupt handlers are ROSETTE_RAM_FUNCTION (rosette_chip_port.hpp), but an
-# OS kernel is third-party source Rosette does not edit. The OS port names
-# the kernel functions an interrupt reaches in two global properties, and
-# rosette_chip_add_image_outputs() places them from the linker script:
-#
-#   ROSETTE_OS_RAM_LIBRARY    the static library target that holds them,
-#                             compiled with -ffunction-sections
-#   ROSETTE_OS_RAM_FUNCTIONS  their names; each is the input section .text.<name>
+# interrupt handlers are ROSETTE_RAM_FUNCTION (rosette_chip_port.hpp) and are
+# always in RAM. A group names more code: functions within a static library
+# (an OS kernel, which is third-party source Rosette does not edit), or whole
+# source files, in whichever target compiles them.
 #
 # GNU ld assigns an input section to the first rule that matches it in script
 # order and has no exclusion by section name, so a `.data` rule naming those
@@ -23,26 +20,37 @@
 # sections within the output section they already land in, and never moves
 # one from .text to .data. The target's linker script (the SDK default, or the
 # script the application already set with pico_set_linker_script()) is
-# therefore rewritten, shown here for the FreeRTOS kernel:
+# therefore rewritten, shown here for the `os` group (FreeRTOS kernel
+# functions) and the `rtps_rx` group (whole object files):
 #
 # @verbatim
 #   FLASH                                RAM
-#   +---------------------------+        +----------------------------+
-#   | .text  (excludes          |        | .data                      |
-#   |   libfreertos_kernel.a)   |        |   .time_critical*          |
-#   +---------------------------+  copy  |   named functions        <-+-- ROSETTE_OS_RAM_FUNCTIONS
-#   | .data load image          | -----> |   other .text (excludes    |
-#   +---------------------------+  crt0  |     libfreertos_kernel.a)  |
-#   | .freertos_kernel_text     |        |   .data                    |
-#   |   rest of the library <---+-- every other library .text*        |
-#   +---------------------------+        +----------------------------+
+#   +---------------------------+        +-----------------------------+
+#   | .text  (excludes          |        | .data                       |
+#   |   libfreertos_kernel.a,   |        |   .time_critical*           |
+#   |   *message_parser.cpp.o*  |  copy  |   named kernel functions    |
+#   |   ...)                    | -----> |   other .text (excludes     |
+#   +---------------------------+  crt0  |     libfreertos_kernel.a):  |
+#   | .data load image          |        |     message_parser.cpp.o,   |
+#   +---------------------------+        |     libgcc, ...             |
+#   | .freertos_kernel_text     |        |   .data                     |
+#   |   rest of the library     |        +-----------------------------+
+#   +---------------------------+
 # @endverbatim
 #
-# .<library>_text follows the .data and .tdata load images, so the one
-# contiguous copy crt0 makes (__etext to __data_start__.. __data_end__) is
-# unchanged. Objects from other libraries that the library compiles in keep
-# their .time_critical sections in .data, through .data's own rule, and their
-# other code follows the library into .<library>_text.
+# An object file the .text rule excludes lands in .data through the SDK's own
+# `*(.text*)` rule there, the one that already holds libgcc. A library with
+# named functions is excluded from both rules: its named sections are listed
+# in .data, and the rest of it goes to .<library>_text, which follows the
+# .data and .tdata load images, so the one contiguous copy crt0 makes
+# (__etext to __data_start__.. __data_end__) is unchanged. Objects from other
+# libraries that the library compiles in keep their .time_critical sections in
+# .data, through .data's own rule, and their other code follows the library
+# into .<library>_text. Read-only data stays in flash.
+#
+# Object files match by name in any archive or directory, so a same-named
+# source file elsewhere in the image moves too; that costs RAM, never
+# correctness.
 #
 # Only the default (execute-in-place) binary type is rewritten; copy_to_ram
 # and no_flash images already run everything from RAM.
@@ -54,20 +62,44 @@ function(_rosette_rp2_ram_replace script_var anchor replacement source)
   string(FIND "${${script_var}}" "${anchor}" _at)
   if(_at EQUAL -1)
     message(FATAL_ERROR "linker_ram_placement: ${source} has no line\n  ${anchor}\n"
-      "so ROSETTE_OS_RAM_FUNCTIONS cannot be placed in RAM.")
+      "so ROSETTE_RAM_CODE cannot be placed in RAM.")
   endif()
 
   string(REPLACE "${anchor}" "${replacement}" _out "${${script_var}}")
   set(${script_var} "${_out}" PARENT_SCOPE)
 endfunction()
 
-# Links <target> with its linker script rewritten as drawn above, when the OS
-# port named functions. Called by rosette_chip_add_image_outputs(), after the
-# application has chosen its script.
-function(_rosette_rp2_place_os_functions_in_ram target)
-  get_property(_library GLOBAL PROPERTY ROSETTE_OS_RAM_LIBRARY)
-  get_property(_functions GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS)
-  if(NOT _library OR NOT _functions)
+# Links <target> with its linker script rewritten as drawn above, when
+# ROSETTE_RAM_CODE selects a group the build registered. Called by
+# rosette_chip_add_image_outputs(), after the application has chosen its script.
+function(_rosette_rp2_place_ram_code target)
+  get_property(_registered GLOBAL PROPERTY ROSETTE_RAM_CODE_GROUPS)
+  set(_placed "")
+  set(_libraries "")
+  set(_objects "")
+  foreach(_group IN LISTS ROSETTE_RAM_CODE)
+    if(NOT _group IN_LIST _registered)
+      continue()
+    endif()
+
+    list(APPEND _placed ${_group})
+    get_property(_library GLOBAL PROPERTY ROSETTE_RAM_CODE_GROUP_${_group}_LIBRARY)
+    get_property(_functions GLOBAL PROPERTY ROSETTE_RAM_CODE_GROUP_${_group}_FUNCTIONS)
+    get_property(_sources GLOBAL PROPERTY ROSETTE_RAM_CODE_GROUP_${_group}_SOURCES)
+    if(_library AND _functions)
+      list(APPEND _libraries ${_library})
+      list(APPEND _functions_${_library} ${_functions})
+    endif()
+
+    # CMake names an object <source>.o or <source>.obj, by generator.
+    foreach(_source IN LISTS _sources)
+      get_filename_component(_name "${_source}" NAME)
+      list(APPEND _objects "*${_name}.o*")
+    endforeach()
+  endforeach()
+
+  list(REMOVE_DUPLICATES _libraries)
+  if(NOT _libraries AND NOT _objects)
     return()
   endif()
 
@@ -100,31 +132,46 @@ function(_rosette_rp2_place_os_functions_in_ram target)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}")
   file(READ "${_source}" _script)
 
-  list(TRANSFORM _functions PREPEND ".text." OUTPUT_VARIABLE _sections)
-  list(JOIN _sections " " _sections)
-  set(_archive "*lib${_library}.a:")
+  set(_archives "")
+  set(_named "")
+  set(_rest "")
+  foreach(_library IN LISTS _libraries)
+    set(_archive "*lib${_library}.a:")
+    list(APPEND _archives "${_archive}")
+    list(REMOVE_DUPLICATES _functions_${_library})
+    list(TRANSFORM _functions_${_library} PREPEND ".text." OUTPUT_VARIABLE _sections)
+    list(JOIN _sections " " _sections)
+    string(APPEND _named "        ${_archive}(${_sections})\n")
+    string(APPEND _rest "    .${_library}_text : {\n        ${_archive}(.text*)\n    } > FLASH\n")
+  endforeach()
 
+  set(_excluded ${_archives} ${_objects})
+  list(JOIN _excluded " " _excluded)
+  list(JOIN _archives " " _archives)
   _rosette_rp2_ram_replace(_script
     "*(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a:) .text*)"
-    "*(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a: ${_archive}) .text*)"
+    "*(EXCLUDE_FILE(*libgcc.a: *libc.a:*lib_a-mem*.o *libm.a: ${_excluded}) .text*)"
     "${_source}")
-  _rosette_rp2_ram_replace(_script
-    "        *(.time_critical*)\n"
-    "        *(.time_critical*)\n        ${_archive}(${_sections})\n"
-    "${_source}")
-  _rosette_rp2_ram_replace(_script
-    "        *(.text*)\n"
-    "        *(EXCLUDE_FILE(${_archive}) .text*)\n"
-    "${_source}")
-  set(_rest "    .${_library}_text : {\n        ${_archive}(.text*)\n    } > FLASH\n")
-  _rosette_rp2_ram_replace(_script
-    "    __etext = LOADADDR(.data);\n"
-    "    __etext = LOADADDR(.data);\n\n${_rest}"
-    "${_source}")
+  if(_libraries)
+    _rosette_rp2_ram_replace(_script
+      "        *(.time_critical*)\n"
+      "        *(.time_critical*)\n${_named}"
+      "${_source}")
+    _rosette_rp2_ram_replace(_script
+      "        *(.text*)\n"
+      "        *(EXCLUDE_FILE(${_archives}) .text*)\n"
+      "${_source}")
+    _rosette_rp2_ram_replace(_script
+      "    __etext = LOADADDR(.data);\n"
+      "    __etext = LOADADDR(.data);\n\n${_rest}"
+      "${_source}")
+  endif()
 
+  list(JOIN _placed ", " _placed)
   set(_out "${CMAKE_CURRENT_BINARY_DIR}/${target}_ram_placement.ld")
   file(WRITE "${_out}"
-    "/* Generated by ports/chip/rp2/linker_ram_placement.cmake from ${_source}. */\n"
+    "/* Generated by ports/chip/rp2/linker_ram_placement.cmake from ${_source}\n"
+    " * for RAM code groups: ${_placed}. */\n"
     "${_script}")
   pico_set_linker_script(${target} "${_out}")
 endfunction()
