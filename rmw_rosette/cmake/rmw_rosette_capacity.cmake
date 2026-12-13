@@ -210,26 +210,33 @@ endif()
 math(EXPR _rr_known_writers "${_rr_rtps_writers} + ${RMW_ROSETTE_MAX_REMOTE_ENDPOINTS}")
 math(EXPR _rr_known_readers "${_rr_rtps_readers} + ${RMW_ROSETTE_MAX_REMOTE_ENDPOINTS}")
 
-# Proxy pools. The ros_discovery_info writer's floor and cap are both
-# RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS; every other endpoint's cap is
-# RMW_ROSETTE_MAX_MATCHED_ENDPOINTS.
 # Every participant's endpoints share one origin, and each that holds a
-# locator list takes a second (endpoint_match_table.hpp, Storage).
+# locator list takes a second (endpoint_match_table.hpp, Storage). A one-octet
+# index caps origins at 254, so near that many participants the lists, of which
+# the table needs at least one, compete with participants for the last origins.
 if(RMW_ROSETTE_REMOTE_LOCATOR_LISTS STREQUAL "")
   math(EXPR _rr_locator_lists "254 - ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
   if(_rr_locator_lists GREATER RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS)
     set(_rr_locator_lists ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
+  elseif(_rr_locator_lists LESS 1)
+    set(_rr_locator_lists 1)
   endif()
 else()
   set(_rr_locator_lists ${RMW_ROSETTE_REMOTE_LOCATOR_LISTS})
 endif()
+if(_rr_locator_lists LESS 1 OR _rr_locator_lists GREATER 254)
+  message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_REMOTE_LOCATOR_LISTS "
+                      "(${_rr_locator_lists}) must be 1 to 254")
+endif()
 
 math(EXPR _rr_remote_origins "${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS} + ${_rr_locator_lists}")
 if(_rr_remote_origins GREATER 254)
-  message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS + "
-                      "locator lists (${_rr_remote_origins}) must be at most 254")
+  set(_rr_remote_origins 254)
 endif()
 
+# Proxy pools. The ros_discovery_info writer's floor and cap are both
+# RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS; every other endpoint's cap is
+# RMW_ROSETTE_MAX_MATCHED_ENDPOINTS.
 if(RMW_ROSETTE_MATCHED_READERS STREQUAL "")
   math(EXPR _rr_reader_proxies
        "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS} + ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
