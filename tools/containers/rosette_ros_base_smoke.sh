@@ -44,7 +44,7 @@ import sys, rclpy
 from std_msgs.msg import String
 rclpy.init()
 node = rclpy.create_node(sys.argv[1])
-pub = node.create_publisher(String, "/smoke", 10)
+pub = node.create_publisher(String, sys.argv[2], 10)
 node.create_timer(0.2, lambda: pub.publish(String(data="hello")))
 rclpy.spin(node)
 EOF
@@ -61,23 +61,26 @@ print("ready", flush=True)
 time.sleep(3600)
 EOF
 
-python3 "$work/talker.py" smoke_talker &
+# Each middleware's talker has a topic of its own, so an echo run on the other
+# middleware passes only when samples cross between the two.
+python3 "$work/talker.py" smoke_talker /smoke_rosette &
 talker=$!
-RMW_IMPLEMENTATION=rmw_fastrtps_cpp python3 "$work/talker.py" fastdds_talker &
+RMW_IMPLEMENTATION=rmw_fastrtps_cpp python3 "$work/talker.py" fastdds_talker /smoke_fastdds &
 fastdds_talker=$!
 trap 'kill $talker $fastdds_talker ${peer_pid:-} 2>/dev/null; rm -rf "$work"' EXIT
 
-expect "topic list"          /smoke         ros2 topic list --no-daemon --spin-time 3
-expect "topic echo"          hello          ros2 topic echo --once /smoke
-expect "topic info -v"       smoke_talker   ros2 topic info -v --no-daemon /smoke
+expect "topic list"          /smoke_rosette ros2 topic list --no-daemon --spin-time 3
+expect "topic echo"          hello          ros2 topic echo --once /smoke_rosette
+expect "topic info -v"       smoke_talker   ros2 topic info -v --no-daemon /smoke_rosette
 expect "node list"           /smoke_talker  ros2 node list --no-daemon --spin-time 3
 expect "node list (daemon)"  /smoke_talker  ros2 node list
-expect "node info"           /smoke         ros2 node info --no-daemon /smoke_talker
+expect "node info"           /smoke_rosette ros2 node info --no-daemon /smoke_talker
 expect "param list"          use_sim_time   ros2 param list --no-daemon /smoke_talker
 expect "param get"           False          ros2 param get --no-daemon /smoke_talker use_sim_time
-expect "fastdds -> rosette"  fastdds_talker ros2 node list --no-daemon --spin-time 3
+expect "node list (fastdds)" fastdds_talker ros2 node list --no-daemon --spin-time 3
+expect "fastdds -> rosette"  hello          ros2 topic echo --once /smoke_fastdds
 expect "rosette -> fastdds"  hello          env RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
-                                            ros2 topic echo --once /smoke
+                                            ros2 topic echo --once /smoke_rosette
 
 # A graph larger than a microcontroller's peer table: every peer is listed.
 ulimit -n 65536
