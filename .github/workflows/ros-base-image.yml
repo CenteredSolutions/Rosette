@@ -8,7 +8,8 @@
 # than a microcontroller's peer table), and publish from main:
 #
 #   ghcr.io/<owner>/rosette:<distro>-ros-base          newest main
-#   ghcr.io/<owner>/rosette:<distro>-ros-base-<sha>    one commit, for pinning
+#   ghcr.io/<owner>/rosette:<distro>-ros-base-<sha>    one commit, for pinning; a commit
+#                                                      overtaken while it waits gets none
 #
 # Each architecture builds and tests on a native runner, so the arm64 image a
 # Raspberry Pi or Jetson host pulls is the one that passed. On main each build
@@ -40,11 +41,13 @@ on:
       - rmw_rosette/**
   workflow_dispatch:
 
-# A newer push to a pull request cancels that pull request's run in progress;
-# runs on main each get their own group and always finish.
+# A newer push to a pull request cancels that pull request's run in progress.
+# Runs on main go one at a time, so an older commit can never publish over a
+# newer one: the run in progress finishes, and of those waiting GitHub keeps
+# only the newest.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
