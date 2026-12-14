@@ -61,8 +61,9 @@
  * static_assert proves the static blocks hold those floors. An
  * endpoint above its floor borrows unreserved proxies up to its cap
  * (RTPS_MAX_MATCHED_READERS / RTPS_MAX_MATCHED_WRITERS, or the config's own).
- * The SEDP builtin endpoints keep private pools of RTPS_MAX_PEERS proxies,
- * so discovery never waits for a proxy a user endpoint holds.
+ * The SEDP builtin endpoints keep private pools of up to RTPS_MAX_PEERS
+ * proxies, RTPS_ACTIVE_PEERS_BLOCK of them static, so discovery never waits for a proxy a user
+ * endpoint holds.
  *
  * Fragment reassembly
  * -------------------

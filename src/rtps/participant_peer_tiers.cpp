@@ -148,8 +148,7 @@ bool RTPSParticipant::admit_peer(PeerEntry& peer, uint32_t now_ms) noexcept {
     // time (TC-PART-8.5.3-026). Room is checked again after parking: the
     // parked peer frees only the proxies it held, and one that announced no
     // SEDP endpoints held none.
-    if (!make_room_for_active_peer()
-        && !(park_idle_peer(now_ms) && make_room_for_active_peer())) {
+    if (!make_room_for_active_peer() && !(park_idle_peer(now_ms) && make_room_for_active_peer())) {
         peer.owed = true;
         return false;
     }

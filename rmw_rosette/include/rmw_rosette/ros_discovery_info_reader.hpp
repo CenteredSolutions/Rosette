@@ -88,8 +88,10 @@ public:
      *
      * rmw_init() calls this after the GraphCache exists and before any node.
      * The reader is deleted with the participant. Every active peer writes this
-     * topic, so the reader's floor and cap in the WriterProxy pool are both
-     * RTPS_MAX_PEERS, and capacity.hpp proves the pool holds them. The reader
+     * topic, so the reader's cap in the WriterProxy pool is RTPS_MAX_PEERS and
+     * its floor is RTPS_ACTIVE_PEERS_BLOCK, the peers held without the heap;
+     * where the two are equal, as on firmware, every peer's match is
+     * guaranteed, and capacity.hpp proves the pool holds it. The reader
      * never pairs with the context's own writer. Its matches keep each ROS 2
      * peer in the active tier, so a host leaves
      * RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS at RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS,

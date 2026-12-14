@@ -48,6 +48,13 @@ version may change the public API.
   a power of two that divides the pool and holds every endpoint slot's floor.
   Setting either block macro compiles growth in (`RTPS_PROXY_POOLS_GROW`);
   without it each pool stays one array indexed directly, as on firmware.
+- Active participants and match records grow at runtime too, so no discovery
+  table needs its whole budget up front. `RTPS_ACTIVE_PEERS_BLOCK` sizes the
+  static active slots and the four builtin SEDP endpoints' proxies together, up
+  to `RTPS_MAX_PEERS`; `RTPS_MATCH_RECORDS_BLOCK` sizes the static match records,
+  up to `RTPS_MAX_MATCH_RECORDS`. Each block defaults to its whole budget. When
+  the heap refuses a block, an idle peer is parked to make room, or the new peer
+  waits, as when the budget is reached.
 - `ghcr.io/centeredsolutions/rosette:<distro>-ros-base` images for Humble and
   Jazzy on amd64 and arm64: stock `ros:<distro>-ros-base` with `rmw_rosette` as
   the default RMW, built from `tools/containers/rosette_ros_base.Dockerfile` and

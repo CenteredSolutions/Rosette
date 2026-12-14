@@ -114,7 +114,7 @@ bool RosDiscoveryInfoReader::create(rtps::RTPSParticipant& participant,
     cfg.typeName.assign(kParticipantEntitiesInfoType);
     cfg.reliability = rtps::ReliabilityKind::RELIABLE;
     cfg.durability = rtps::DurabilityKind::TRANSIENT_LOCAL;
-    cfg.minMatchedWriters = RTPS_MAX_PEERS;
+    cfg.minMatchedWriters = RTPS_ACTIVE_PEERS_BLOCK;
     cfg.maxMatchedWriters = RTPS_MAX_PEERS;
     // rmw_get_node_names() lists the context's own nodes from its node table,
     // so the context's own writer is not read: it would list them twice.

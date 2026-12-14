@@ -271,6 +271,8 @@ count. The capacity table in
 |---|---:|---|---|
 | Known and active participants | SPDP record | yes | the 129th process is turned away today |
 | Remote endpoints | SEDP record | yes | grows with nodes per process |
+| Match records | 36 B | yes | one per proxy, so the second largest table on a host |
+| Builtin SEDP proxies | 80 B, 72 B | yes | one in each of four endpoints per active participant |
 | Origins and locator lists | 16 B, 52 B | yes | one per participant, and one more per Fast DDS peer |
 | Reader and writer proxy pools | 80 B, 64 B | yes | `/rosout` matches every node |
 | Fragment assembly, held changes | | later | bounded by the buffer pool, not the graph |
@@ -334,6 +336,48 @@ ms in both, over 11,600 calls each with no timeouts. With blocks of 16 on the
 W5100S-EVB-Pico2, the graph's discovery took all eight blocks: 1,848 octets
 left `.bss` and 2,112 went to the heap, which again leaves one block as the
 firmware choice.
+
+## Firmware and host profiles
+
+The tables are the same code everywhere; only the block sizes differ. The
+whole choice is one question, whether the graph's size is known when the
+image is built, so a build picks a profile rather than tuning each table:
+
+| Profile | Blocks | Reason |
+|---|---|---|
+| Firmware | each block equals its budget | the linker map shows the worst case, and a table cannot fail after boot |
+| Host | small blocks, budget of 320 participants | idle RAM follows the graph, and the 129th process is served |
+| Arduino or other prebuilt library | small blocks, budget set by the library | a sketch cannot pass `-D` options, so the size can only be found at runtime |
+
+Growing is a poor trade on firmware. Sizes of the RTPS core, built with the
+settings `led_files` uses on a Pico 2 board, for both cores:
+
+| Configuration | Participant, static | text, Cortex-M0+ | text, Cortex-M33 |
+|---|---:|---:|---:|
+| One block | 54,072 | 67,242 | 64,486 |
+| Every table grows | 31,520 | 71,397 | 68,243 |
+
+The 22.5 KB leaves `.bss`, but a board at its budget takes it back from the
+heap with allocator headers added, and a board is sized for its budget. It
+also pays the proxy decode on each lookup, described under "Fixed tables".
+
+A host gains. One participant on a Raspberry Pi 5 (`-O2`), with every peer
+active and matching one local writer and one local reader; medians of five
+runs, without the `ros_discovery_info` endpoints:
+
+| Peers | Budget | Tables | RSS | Last proxy found | Write to every reader |
+|---:|---:|---|---:|---:|---:|
+| 5 | 128 | fixed | 640 KB | 0.013 µs | 0.71 µs |
+| 5 | 128 | grow | 400 KB | 0.021 µs | 0.72 µs |
+| 120 | 128 | fixed | 656 KB | 0.35 µs | 13.6 µs |
+| 120 | 128 | grow | 544 KB | 0.64 µs | 13.7 µs |
+| 300 | 320 | fixed | 1,136 KB | 0.88 µs | 33.4 µs |
+| 300 | 320 | grow | 768 KB | 1.66 µs | 35.0 µs |
+
+The decode nearly doubles a proxy lookup, yet a write costs at most 5% more,
+because building and sending the messages dominates it. A larger budget
+costs an idle growing context almost nothing: 385 KB static at 320
+participants against 383 KB at 128.
 
 ## Not in this design
 

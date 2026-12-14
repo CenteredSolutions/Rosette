@@ -22,9 +22,9 @@ bool RosDiscoveryInfoWriter::create(rtps::RTPSParticipant& participant) noexcept
     cfg.reliability = rtps::ReliabilityKind::RELIABLE;
     cfg.durability = rtps::DurabilityKind::TRANSIENT_LOCAL;
     // Every active peer reads this writer, and `ros2 node list` on a peer
-    // depends on it, so it is guaranteed one proxy per active peer and never
-    // borrows (capacity.hpp proves the pool holds that floor).
-    cfg.minMatchedReaders = RTPS_MAX_PEERS;
+    // depends on it, so it may hold one proxy per active peer. The peers held
+    // without the heap are guaranteed theirs; the rest borrow as the pool grows.
+    cfg.minMatchedReaders = RTPS_ACTIVE_PEERS_BLOCK;
     cfg.maxMatchedReaders = RTPS_MAX_PEERS;
     writer_ = participant.create_writer<1>(cfg);
     if (writer_ == nullptr) {

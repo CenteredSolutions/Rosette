@@ -182,8 +182,8 @@ public:
     static constexpr uint8_t kSedpHistoryDepth =
         static_cast<uint8_t>(RTPS_MAX_LOCAL_ENDPOINTS + 1);
 
-    using BuiltinWriter = StatefulWriterStorage<kSedpHistoryDepth, RTPS_MAX_PEERS,
-                                                RTPS_ACTIVE_PEERS_BLOCK>;
+    using BuiltinWriter =
+        StatefulWriterStorage<kSedpHistoryDepth, RTPS_MAX_PEERS, RTPS_ACTIVE_PEERS_BLOCK>;
 
     /**
      * @brief Creates the two builtin SEDP writers with empty histories.

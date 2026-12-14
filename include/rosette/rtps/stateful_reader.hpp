@@ -1034,11 +1034,10 @@ public:
     BoundedStatefulReader(const Guid& guid, ReliabilityKind reliability, ITransport& transport,
                           OnChangeAvailable on_change_avail = nullptr, void* user_data = nullptr,
                           uint32_t hb_response_ms = RTPS_HEARTBEAT_RESPONSE_DELAY_MS) noexcept
-        : StatefulReader(guid, reliability, transport, this->proxies, kBlock, kMaxWriters,
-                         this->assembly,
-                         detail::BoundedReaderSlots<kMaxWriters, kBlock>::kAssemblySlots,
-                         this->held, RTPS_BOUNDED_READER_HELD_CHANGES, on_change_avail, user_data,
-                         hb_response_ms) {}
+        : StatefulReader(
+              guid, reliability, transport, this->proxies, kBlock, kMaxWriters, this->assembly,
+              detail::BoundedReaderSlots<kMaxWriters, kBlock>::kAssemblySlots, this->held,
+              RTPS_BOUNDED_READER_HELD_CHANGES, on_change_avail, user_data, hb_response_ms) {}
 };
 
 /// A standalone reader for user topics: up to RTPS_MAX_MATCHED_WRITERS matched writers.
