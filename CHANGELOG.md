@@ -40,6 +40,14 @@ version may change the public API.
   static, and further blocks come from the heap up to `RTPS_MAX_REMOTE_ORIGINS`
   and `RTPS_MAX_REMOTE_LOCATOR_LISTS`. Each block defaults to its whole budget.
   A smaller block must be a power of two that divides the budget.
+- The participant's proxy pools grow at runtime too:
+  `RTPS_READER_PROXY_POOL_BLOCK` and `RTPS_WRITER_PROXY_POOL_BLOCK` proxies are
+  static, and further blocks come from the heap up to `RTPS_READER_PROXY_POOL`
+  and `RTPS_WRITER_PROXY_POOL` as endpoints borrow above their floors or take
+  larger floors. Each block defaults to its whole pool. A smaller block must be
+  a power of two that divides the pool and holds every endpoint slot's floor.
+  Setting either block macro compiles growth in (`RTPS_PROXY_POOLS_GROW`);
+  without it each pool stays one array indexed directly, as on firmware.
 - `ghcr.io/centeredsolutions/rosette:<distro>-ros-base` images for Humble and
   Jazzy on amd64 and arm64: stock `ros:<distro>-ros-base` with `rmw_rosette` as
   the default RMW, built from `tools/containers/rosette_ros_base.Dockerfile` and
