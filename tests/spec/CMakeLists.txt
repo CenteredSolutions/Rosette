@@ -250,6 +250,8 @@ target_compile_definitions(sedp_spec_tests_growth PRIVATE
     RTPS_DISCOVERED_READERS_BLOCK=4
     RTPS_REMOTE_ORIGINS_BLOCK=4
     RTPS_REMOTE_LOCATOR_LISTS_BLOCK=2
+    RTPS_ACTIVE_PEERS_BLOCK=2
+    RTPS_MATCH_RECORDS_BLOCK=16
 )
 
 set(LOCAL_NAME_LIMIT_PASSED_JSON
@@ -524,6 +526,8 @@ target_compile_definitions(participant_spec_tests_growth PRIVATE
     RTPS_MAX_WAITING_MATCHES=3
     RTPS_READER_PROXY_POOL_BLOCK=4
     RTPS_WRITER_PROXY_POOL_BLOCK=4
+    RTPS_ACTIVE_PEERS_BLOCK=2
+    RTPS_MATCH_RECORDS_BLOCK=16
 )
 add_test(
     NAME participant_spec_conformance_growth
@@ -671,6 +675,56 @@ target_compile_definitions(many_participants_300_spec_tests PRIVATE
     RTPS_DISCOVERED_WRITERS_BLOCK=8
     RTPS_DISCOVERED_READERS_BLOCK=8
     RTPS_READER_PROXY_POOL_BLOCK=32
+    RTPS_ACTIVE_PEERS_BLOCK=4
+    RTPS_MAX_MATCH_RECORDS=8192
+    RTPS_MATCH_RECORDS_BLOCK=128
+)
+
+# Every table an active peer takes an entry of grows from two to eight, and
+# malloc is wrapped so the case can refuse any one of their blocks.
+add_executable(participant_heap_refusal_spec_tests
+    src/test_participant_heap_refusal.cpp
+    src/spec_test_common.cpp
+    src/test_participant_platform_stub.cpp
+    ../../src/rtps/participant.cpp
+    ../../src/rtps/participant_peer_tiers.cpp
+    ../../src/rtps/stateful_reader.cpp
+    ../../src/rtps/fragment_assembler.cpp
+    ../../src/rtps/sn_window.cpp
+    ../../src/rtps/held_changes.cpp
+    ../../src/rtps/history_cache.cpp
+    ../../src/rtps/reader_proxy.cpp
+    ../../src/rtps/stateful_writer.cpp
+    ../../src/rtps/stateful_writer_replay.cpp
+    ../../src/rtps/proxy_pool.cpp
+    ../../src/rtps/writer_proxy.cpp
+    ../../src/rtps/spdp.cpp
+    ../../src/rtps/spdp_peer_records.cpp
+    ../../src/rtps/sedp.cpp
+    ../../src/rtps/endpoint_match_table.cpp
+    ../../src/rtps/locator_ranking.cpp
+    ../../src/rtps/message_parser.cpp
+    ../../src/rtps/buf_pool.cpp
+)
+target_include_directories(participant_heap_refusal_spec_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../..
+)
+target_compile_definitions(participant_heap_refusal_spec_tests PRIVATE
+    RTPS_LOG_LEVEL=0
+    RTPS_MAX_PEERS=8
+    RTPS_ACTIVE_PEERS_BLOCK=2
+    RTPS_MAX_MATCHED_READERS=9 # every peer's and the local one
+    RTPS_MAX_MATCHED_WRITERS=9
+    RTPS_READER_PROXY_POOL=16
+    RTPS_WRITER_PROXY_POOL=16
+)
+target_link_options(participant_heap_refusal_spec_tests PRIVATE -Wl,--wrap=malloc)
+set(HEAP_REFUSAL_PASSED_JSON
+    ${CMAKE_CURRENT_BINARY_DIR}/participant_heap_refusal_passed.json)
+add_test(
+    NAME participant_heap_refusal_spec_conformance
+    COMMAND participant_heap_refusal_spec_tests
 )
 
 # The buffer pool's debug build, which no other program compiles: the
@@ -874,14 +928,17 @@ if (Python3_Interpreter_FOUND)
         COMMAND participant_tier_spec_tests --emit-pass-json ${PARTICIPANT_TIER_PASSED_JSON}
         COMMAND many_participants_300_spec_tests
                 --emit-pass-json ${MANY_PARTICIPANTS_PASSED_JSON}
+        COMMAND participant_heap_refusal_spec_tests
+                --emit-pass-json ${HEAP_REFUSAL_PASSED_JSON}
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/spec_trace_report.py
                 --matrix ${CMAKE_CURRENT_SOURCE_DIR}/spec/ddsi_rtps_2_5/participant.matrix.json
                 --passed ${PARTICIPANT_PASSED_JSON} ${LOCAL_NAME_LIMIT_PASSED_JSON}
                          ${WRITER_SLOT_CLASS_PASSED_JSON} ${PARTICIPANT_TIER_PASSED_JSON}
-                         ${MANY_PARTICIPANTS_PASSED_JSON}
+                         ${MANY_PARTICIPANTS_PASSED_JSON} ${HEAP_REFUSAL_PASSED_JSON}
         DEPENDS participant_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests
                 participant_tier_spec_tests many_participants_300_spec_tests
+                participant_heap_refusal_spec_tests
         COMMENT "Generating RTPS statement coverage report for participant"
     )
 endif()
@@ -960,7 +1017,7 @@ if (ROSETTE_SPEC_ENABLE_FUZZ)
 endif()
 
 # Every spec and fuzz target runs on the platform port.
-foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests spdp_growth_spec_tests sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth history_cache_spec_tests stateful_writer_spec_tests stateful_writer_spec_tests_growth stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_spec_tests_growth participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests many_participants_127_spec_tests many_participants_254_spec_tests many_participants_255_spec_tests many_participants_300_spec_tests buf_pool_debug_spec_tests)
+foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests spdp_growth_spec_tests sedp_spec_tests sedp_spec_tests_rebuild sedp_spec_tests_growth history_cache_spec_tests stateful_writer_spec_tests stateful_writer_spec_tests_growth stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_spec_tests_growth participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests many_participants_127_spec_tests many_participants_254_spec_tests many_participants_255_spec_tests many_participants_300_spec_tests participant_heap_refusal_spec_tests buf_pool_debug_spec_tests)
     if(TARGET ${_t})
         rosette_spec_use_platform(${_t})
     endif()

@@ -113,10 +113,14 @@ bool ProxyPool::may_bind(const ProxyList& list) const noexcept {
     return fits(list) || (list.count < list.cap && capacity_ < budget());
 }
 
-ProxyIndex ProxyPool::bind(ProxyList& list) noexcept {
+bool ProxyPool::make_room(const ProxyList& list) noexcept {
     // A grown block holds only unpromised proxies, so after a grow the list
     // may borrow one.
-    if (!fits(list) && !(list.count < list.cap && grow())) {
+    return fits(list) || (list.count < list.cap && grow());
+}
+
+ProxyIndex ProxyPool::bind(ProxyList& list) noexcept {
+    if (!make_room(list)) {
         return kNoProxy;
     }
 

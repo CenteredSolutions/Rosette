@@ -182,7 +182,8 @@ public:
     static constexpr uint8_t kSedpHistoryDepth =
         static_cast<uint8_t>(RTPS_MAX_LOCAL_ENDPOINTS + 1);
 
-    using BuiltinWriter = StatefulWriterStorage<kSedpHistoryDepth, RTPS_MAX_PEERS>;
+    using BuiltinWriter =
+        StatefulWriterStorage<kSedpHistoryDepth, RTPS_MAX_PEERS, RTPS_ACTIVE_PEERS_BLOCK>;
 
     /**
      * @brief Creates the two builtin SEDP writers with empty histories.
@@ -287,6 +288,13 @@ public:
     // ----------------------------------------------------------
     void announce_to_peer(const GuidPrefix& peer_prefix,
                           const Locator&    dest) noexcept;
+
+    /// @brief Secures the proxies on_peer_discovered() binds for one more
+    /// peer; false when a pool is full or the heap refuses its block.
+    bool make_room_for_peer() noexcept {
+        return publications_writer_.make_room_for_reader()
+               && subscriptions_writer_.make_room_for_reader();
+    }
 
     // Match the peer's builtin SEDP readers from its SPDP data (at its first,
     // most reachable, metatraffic unicast locator), which replays the
@@ -416,7 +424,7 @@ class SedpReader {
 public:
 
     /// A builtin SEDP reader: one matched announcer per remote participant.
-    using BuiltinReader = BoundedStatefulReader<RTPS_MAX_PEERS>;
+    using BuiltinReader = BoundedStatefulReader<RTPS_MAX_PEERS, RTPS_ACTIVE_PEERS_BLOCK>;
 
     /**
      * @brief Creates the builtin publications and subscriptions readers.
@@ -434,6 +442,13 @@ public:
 
     SedpReader(const SedpReader&)            = delete;
     SedpReader& operator=(const SedpReader&) = delete;
+
+    /// @brief Secures the proxies on_peer_discovered() binds for one more
+    /// peer; false when a pool is full or the heap refuses its block.
+    bool make_room_for_peer() noexcept {
+        return publications_reader_.make_room_for_writer()
+               && subscriptions_reader_.make_room_for_writer();
+    }
 
     /**
      * @brief Matches a newly discovered participant's SEDP announcers.

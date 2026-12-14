@@ -36,13 +36,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace rosette::rtps {
 
 template <typename T, size_t kBlock, size_t kBudget>
 class MovingTable {
-    static_assert(kBudget <= 0xFFFFu, "size() counts in 16 bits");
-
     using Blocks = GrowOnlyBlocks<T, kBlock, kBudget>;
 
 public:
@@ -52,6 +51,17 @@ public:
 
     /// @brief Live entries, which are indices [0, size()).
     size_t size() const noexcept { return count_; }
+
+    /// @brief Live entry `i`, below size(). A loop that releases entry `i`
+    /// visits `i` again, since the last entry has moved there.
+    T& at(size_t i) noexcept {
+        // With one block, a plain index, else a shift and a mask.
+        if constexpr (Blocks::kGrows) {
+            return blocks_.entries(i / kBlock)[i % kBlock];
+        } else {
+            return blocks_.entries(0)[i];
+        }
+    }
 
     /**
      * @brief Appends an entry, growing by one block when the top block is full.
@@ -109,16 +119,7 @@ public:
 
 private:
     Blocks blocks_;
-    uint16_t count_ = 0u;
-
-    /// @brief Entry `i`; with one block, a plain index, else a shift and a mask.
-    T& at(size_t i) noexcept {
-        if constexpr (Blocks::kGrows) {
-            return blocks_.entries(i / kBlock)[i % kBlock];
-        } else {
-            return blocks_.entries(0)[i];
-        }
-    }
+    std::conditional_t<(kBudget > 0xFFFFu), uint32_t, uint16_t> count_ = 0u;
 
     /// @brief for_each() for a const or mutable table: block by block, top first.
     template <typename Self, typename Fn>

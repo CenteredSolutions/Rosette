@@ -412,6 +412,7 @@ translation unit must see the same values (the one-definition rule).
 | `RTPS_MAX_WAITING_MATCHES` | `endpoint_match_table.hpp` | matches waiting for a proxy; `RTPS_MAX_MATCH_RECORDS` must cover both pools plus these |
 | `RTPS_ASSEMBLY_SLOTS`, `RTPS_ASSEMBLY_SLOTS_PER_READER` | `fragment_assembler.hpp` | shared reassembly slots (default: datagram and largest class block counts) and the most one reader holds (default: all but one) |
 | `RTPS_MAX_PEERS`, `RTPS_MAX_PEER_LOCATORS` | `types.hpp`, `spdp.hpp` | peer table |
+| `RTPS_ACTIVE_PEERS_BLOCK`, `RTPS_MATCH_RECORDS_BLOCK` | `types.hpp`, `endpoint_match_table.hpp` | entries held statically; leave at the budget on firmware, so nothing is taken from the heap |
 | `RTPS_MAX_DISCOVERED_WRITERS/_READERS`, `RTPS_MAX_REMOTE_ORIGINS`, `RTPS_MAX_REMOTE_LOCATOR_LISTS`, `RTPS_MAX_MATCH_RECORDS` | `endpoint_match_table.hpp` | remote records, endpoint locator lists, and match pairs |
 | `RTPS_MAX_TOPIC_NAME_LEN` | `endpoint_match_table.hpp` | 128; ROS 2 service topics embed the node name, so shorter limits refuse real names |
 | `RTPS_POOL_CLASS<n>_SIZE/_COUNT` | `buf_pool.hpp` | buffer pool layout |

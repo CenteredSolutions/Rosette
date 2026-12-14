@@ -518,7 +518,7 @@ const PeerEntry* SpdpReader::on_data(const GuidPrefix& sender_prefix, const Octe
         // refer to its locator lists (see "Locator reference" in
         // rtps/reader_proxy.hpp), so a peer that re-announces from a new
         // address is reached there from the next send on.
-        slots_[record->activeSlot] = announced;
+        static_cast<DiscoveredParticipant&>(slots_.at(record->activeSlot)) = announced;
         return record;
     }
 

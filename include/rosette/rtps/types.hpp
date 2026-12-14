@@ -1067,6 +1067,15 @@ enum class TopicKind : uint32_t {
 #  define RTPS_MAX_PEERS 8
 #endif
 
+/// Active peers held statically: an active slot (spdp.hpp) and a proxy in each
+/// of the four builtin SEDP endpoints' pools (sedp.hpp), which an active peer
+/// needs together. Each takes more from the heap, a block of this many at a
+/// time, up to RTPS_MAX_PEERS. Equal to it, the default, none of them touches
+/// the heap; smaller, it must be a power of two that divides RTPS_MAX_PEERS.
+#ifndef RTPS_ACTIVE_PEERS_BLOCK
+#  define RTPS_ACTIVE_PEERS_BLOCK RTPS_MAX_PEERS
+#endif
+
 /// Maximum number of unicast locators stored per participant.
 #ifndef RTPS_MAX_LOCATORS_PER_PARTICIPANT
 #  define RTPS_MAX_LOCATORS_PER_PARTICIPANT 4

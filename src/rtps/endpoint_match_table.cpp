@@ -373,14 +373,9 @@ bool EndpointMatchTable::pairs_with_local(const TopicName& topic, uint32_t topic
 
 bool EndpointMatchTable::in_match(const Guid& guid, bool is_writer) const noexcept
 {
-    for (uint32_t i = 0u; i < live_; ++i) {
-        const MatchRecord& m = matches_[i];
-        if ((is_writer ? m.writer_guid : m.reader_guid) == guid) {
-            return true;
-        }
-    }
-
-    return false;
+    return matches_.find_if([&](const MatchRecord& m) {
+        return (is_writer ? m.writer_guid : m.reader_guid) == guid;
+    }) != nullptr;
 }
 
 template <typename Table>
@@ -676,19 +671,10 @@ void EndpointMatchTable::add_reader(const DiscoveredReaderData& rd) noexcept
 
 bool EndpointMatchTable::report(const MatchedEndpoint& writer, const MatchedEndpoint& reader,
                                 const char* topic) noexcept {
-    for (uint32_t i = 0u; i < live_; ++i) {
-        const MatchRecord& m = matches_[i];
-        if (m.writer_guid == writer.guid && m.reader_guid == reader.guid) {
-            return false;
-        }
-    }
-
-    // Without a free record the pair is not reported, so every reported
-    // match has a matching unmatch.
-    if (live_ == kMaxMatches) {
-        RTPS_LOG_W("match", "match record table full (RTPS_MAX_MATCH_RECORDS=%lu)",
-                   static_cast<unsigned long>(kMaxMatches));
-        turned_away_ = true;
+    const bool recorded = matches_.find_if([&](const MatchRecord& m) {
+        return m.writer_guid == writer.guid && m.reader_guid == reader.guid;
+    }) != nullptr;
+    if (recorded) {
         return false;
     }
 
@@ -710,9 +696,20 @@ bool EndpointMatchTable::report(const MatchedEndpoint& writer, const MatchedEndp
         renumber_waiting_tickets();
     }
 
+    // Without a record the pair is not reported, so every reported match has
+    // a matching unmatch.
+    MatchRecord* free_record = matches_.allocate();
+    if (free_record == nullptr) {
+        RTPS_LOG_W("match", "no match record: %lu in use (RTPS_MAX_MATCH_RECORDS=%lu)",
+                   static_cast<unsigned long>(matches_.size()),
+                   static_cast<unsigned long>(kMaxMatches));
+        turned_away_ = true;
+        return false;
+    }
+
     // The record is live before on_match runs, so the owner sees the pair as
     // matched from inside the callback.
-    MatchRecord& record = matches_[live_++];
+    MatchRecord& record = *free_record;
     record = MatchRecord{writer.guid, reader.guid, next_ticket_++, false};
     record.waiting = !may_bind || (on_match_ && !on_match_(writer, reader, topic, user_data_));
     if (record.waiting) {
@@ -851,13 +848,12 @@ void EndpointMatchTable::renumber_waiting_tickets() noexcept {
     int32_t last_old = -1;
     while (rank < waiting_count_) {
         MatchRecord* next = nullptr;
-        for (uint32_t i = 0u; i < live_; ++i) {
-            MatchRecord& m = matches_[i];
+        matches_.for_each([&](MatchRecord& m) {
             if (m.waiting && static_cast<int32_t>(m.ticket) > last_old
                 && (next == nullptr || m.ticket < next->ticket)) {
                 next = &m;
             }
-        }
+        });
 
         if (next == nullptr) {
             break;
@@ -876,10 +872,9 @@ EndpointMatchTable::MatchRecord* EndpointMatchTable::oldest_bindable() noexcept 
     }
 
     MatchRecord* oldest = nullptr;
-    for (uint32_t i = 0u; i < live_; ++i) {
-        MatchRecord& m = matches_[i];
+    matches_.for_each([&](MatchRecord& m) {
         if (!m.waiting) {
-            continue;
+            return;
         }
 
         // Tickets never wrap (renumber_waiting_tickets()), so order is numeric.
@@ -887,7 +882,7 @@ EndpointMatchTable::MatchRecord* EndpointMatchTable::oldest_bindable() noexcept 
         if (older && may_match_(m.writer_guid, m.reader_guid, user_data_)) {
             oldest = &m;
         }
-    }
+    });
 
     return oldest;
 }
@@ -898,14 +893,9 @@ bool EndpointMatchTable::has_waiting_reader(const Guid& writer_guid,
         return false;
     }
 
-    for (uint32_t i = 0u; i < live_; ++i) {
-        const MatchRecord& m = matches_[i];
-        if (m.waiting && m.writer_guid == writer_guid && m.reader_guid.prefix == reader_prefix) {
-            return true;
-        }
-    }
-
-    return false;
+    return matches_.find_if([&](const MatchRecord& m) {
+        return m.waiting && m.writer_guid == writer_guid && m.reader_guid.prefix == reader_prefix;
+    }) != nullptr;
 }
 
 bool EndpointMatchTable::match_oldest_waiting() noexcept {
@@ -930,10 +920,9 @@ bool EndpointMatchTable::match_oldest_waiting() noexcept {
 // Removal
 // ------------------------------------------------------------
 
-void EndpointMatchTable::drop_pair(uint32_t i) noexcept {
-    const MatchRecord gone = matches_[i];
-    matches_[i] = matches_[--live_];
-    matches_[live_] = MatchRecord{};
+void EndpointMatchTable::drop_pair(MatchRecord& record) noexcept {
+    const MatchRecord gone = record;
+    matches_.release(record);
     room_freed_ = true;
     if (gone.waiting) {
         --waiting_count_;
@@ -946,10 +935,11 @@ void EndpointMatchTable::drop_pair(uint32_t i) noexcept {
 
 void EndpointMatchTable::dissolve(const Guid& guid, bool is_writer) noexcept
 {
-    uint32_t i = 0u;
-    while (i < live_) {
-        if ((is_writer ? matches_[i].writer_guid : matches_[i].reader_guid) == guid) {
-            drop_pair(i);
+    size_t i = 0u;
+    while (i < matches_.size()) {
+        MatchRecord& m = matches_.at(i);
+        if ((is_writer ? m.writer_guid : m.reader_guid) == guid) {
+            drop_pair(m);
         } else {
             ++i;
         }
@@ -1026,15 +1016,10 @@ void EndpointMatchTable::remove_reader(const Guid& reader_guid) noexcept
 
 bool EndpointMatchTable::has_match_with(const GuidPrefix& prefix,
                                         const Guid& except_local) const noexcept {
-    for (uint32_t i = 0u; i < live_; ++i) {
-        const MatchRecord& m = matches_[i];
-        const bool         counts = m.writer_guid != except_local && m.reader_guid != except_local;
-        if (counts && (m.writer_guid.prefix == prefix || m.reader_guid.prefix == prefix)) {
-            return true;
-        }
-    }
-
-    return false;
+    return matches_.find_if([&](const MatchRecord& m) {
+        const bool counts = m.writer_guid != except_local && m.reader_guid != except_local;
+        return counts && (m.writer_guid.prefix == prefix || m.reader_guid.prefix == prefix);
+    }) != nullptr;
 }
 
 void EndpointMatchTable::remove_participant(const GuidPrefix& gone_prefix) noexcept
@@ -1053,11 +1038,11 @@ void EndpointMatchTable::release_participant(const GuidPrefix& prefix) noexcept 
     // has a dozen or more endpoints, and walking every pair for each of them
     // stalled the pump for milliseconds. The pairs go before the records, as
     // remove_endpoint() orders them, so on_unmatch still sees the records.
-    uint32_t i = 0u;
-    while (i < live_) {
-        const MatchRecord& m = matches_[i];
+    size_t i = 0u;
+    while (i < matches_.size()) {
+        MatchRecord& m = matches_.at(i);
         if (m.writer_guid.prefix == prefix || m.reader_guid.prefix == prefix) {
-            drop_pair(i);
+            drop_pair(m);
         } else {
             ++i;
         }
