@@ -85,7 +85,7 @@ const DiscoveredParticipant* SpdpReader::activate(PeerEntry& peer) noexcept {
 
     const bool announcing =
         announcement_ != nullptr && announcement_->guidPrefix == peer.guidPrefix;
-    for (uint8_t i = 0; i < RTPS_MAX_PEERS; ++i) {
+    for (ActiveSlot i = 0; i < RTPS_MAX_PEERS; ++i) {
         if (slot_used_[i]) {
             continue;
         }

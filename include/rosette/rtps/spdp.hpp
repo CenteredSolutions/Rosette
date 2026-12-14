@@ -75,6 +75,7 @@
 #include "locator_ranking.hpp"
 #include "message_builder.hpp"
 #include "stable_table.hpp"
+#include "table_index.hpp"
 #include "types.hpp"
 
 namespace rosette::rtps {
@@ -313,14 +314,16 @@ static_assert((RTPS_BUILTIN_PREEMPTIVE_ACKNACK_ATTEMPTS - 1u) * RTPS_PREEMPTIVE_
               "until it stalls; the default RTPS_BUILTIN_PREEMPTIVE_ACKNACK_ATTEMPTS "
               "always does");
 
-static_assert(RTPS_MAX_KNOWN_PEERS >= RTPS_MAX_PEERS && RTPS_MAX_KNOWN_PEERS < 256,
-              "RTPS_MAX_KNOWN_PEERS must hold every active peer and fit a one-octet index");
-static_assert(RTPS_MAX_PEERS < 255, "RTPS_MAX_PEERS must leave a one-octet slot index free");
+static_assert(RTPS_MAX_KNOWN_PEERS >= RTPS_MAX_PEERS && RTPS_MAX_KNOWN_PEERS <= kMaxTableBudget,
+              "RTPS_MAX_KNOWN_PEERS must hold every active peer and fit a 16-bit count");
+
+/// Index of an active peer's slot.
+using ActiveSlot = TableIndex<RTPS_MAX_PEERS>;
 
 /// A known participant's record in SpdpReader's peer table.
 struct PeerEntry {
     /// activeSlot of a peer without an active slot.
-    static constexpr uint8_t kNoActiveSlot = 0xFFu;
+    static constexpr ActiveSlot kNoActiveSlot = kNoTableIndex<RTPS_MAX_PEERS>;
     /// stalls saturates here; TIMEOUT << kMaxStalls is far above any cap.
     static constexpr uint8_t kMaxStalls = 16u;
 
@@ -350,7 +353,7 @@ struct PeerEntry {
     /// rebuild the peer's default list.
     uint16_t defaultUnicastPort = 0;
     VendorId vendorId = {};              ///< §8.5.3.2, PID_VENDOR_ID.
-    uint8_t activeSlot = kNoActiveSlot;  ///< Index of the peer's active slot.
+    ActiveSlot activeSlot = kNoActiveSlot;  ///< Index of the peer's active slot.
     bool alive = false;
     bool parked = false;  ///< Parked: see "Known and active peers".
     /// Owed a turn in a slot: parked while this participant's announcements
@@ -803,17 +806,17 @@ public:
     }
 
     /// @brief Live peers, active or not.
-    uint8_t peer_count() const noexcept {
-        uint8_t n = 0;
+    uint16_t peer_count() const noexcept {
+        uint16_t n = 0;
         for_each_peer([&n](const PeerEntry&) noexcept { ++n; });
         return n;
     }
 
     /// @brief Peers SEDP is exchanged with; at most RTPS_MAX_PEERS.
-    uint8_t active_count() const noexcept {
-        uint8_t n = 0;
+    uint16_t active_count() const noexcept {
+        uint16_t n = 0;
         for (bool used : slot_used_) {
-            n = static_cast<uint8_t>(n + (used ? 1u : 0u));
+            n = static_cast<uint16_t>(n + (used ? 1u : 0u));
         }
 
         return n;

@@ -1044,6 +1044,12 @@ enum class TopicKind : uint32_t {
 #  define RTPS_MAX_MATCHED_WRITERS 8
 #endif
 
+/// Most readers one user writer matches at once (its cap in the participant's
+/// ReaderProxy pool).
+#ifndef RTPS_MAX_MATCHED_READERS
+#  define RTPS_MAX_MATCHED_READERS 8
+#endif
+
 // ============================================================
 // §8.5.3.2  SPDPdiscoveredParticipantData
 //

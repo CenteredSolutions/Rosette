@@ -316,9 +316,9 @@ struct WriterConfig {
     /// Readers always granted a proxy (the floor); raised to
     /// RTPS_MIN_MATCHES_PER_ENDPOINT when lower. The part above that is
     /// reserved in the pool when the writer is created.
-    uint8_t minMatchedReaders = RTPS_MIN_MATCHES_PER_ENDPOINT;
+    MatchCount minMatchedReaders = RTPS_MIN_MATCHES_PER_ENDPOINT;
     /// Most readers matched at once (the cap); raised to the floor when lower.
-    uint8_t maxMatchedReaders = RTPS_MAX_MATCHED_READERS;
+    MatchCount maxMatchedReaders = RTPS_MAX_MATCHED_READERS;
 };
 
 struct ReaderConfig {
@@ -335,9 +335,9 @@ struct ReaderConfig {
     /// endpoint announcing the same string.
     const char*     userData = nullptr;
     /// Writers always granted a proxy (the floor), as WriterConfig::minMatchedReaders.
-    uint8_t minMatchedWriters = RTPS_MIN_MATCHES_PER_ENDPOINT;
+    MatchCount minMatchedWriters = RTPS_MIN_MATCHES_PER_ENDPOINT;
     /// Most writers matched at once (the cap); raised to the floor when lower.
-    uint8_t maxMatchedWriters = RTPS_MAX_MATCHED_WRITERS;
+    MatchCount maxMatchedWriters = RTPS_MAX_MATCHED_WRITERS;
     /// Pairs with remote writers only, never with a writer of this
     /// participant: for a topic each participant both writes and reads,
     /// such as `ros_discovery_info`, where the participant's own sample
@@ -430,8 +430,8 @@ public:
             return nullptr;
         }
 
-        uint8_t floor = 0u;
-        uint8_t cap = 0u;
+        MatchCount floor = 0u;
+        MatchCount cap = 0u;
         if (!reserve_endpoint_floor(reader_proxies_, cfg.minMatchedReaders, cfg.maxMatchedReaders,
                                     floor, cap)) {
             return nullptr;
@@ -1200,13 +1200,13 @@ private:
      *   RTPS_MIN_MATCHES_PER_ENDPOINT.
      * - Covered by: TC-PART-8.5.1-011.
      */
-    static bool reserve_endpoint_floor(ProxyPool& pool, uint8_t requested_min,
-                                       uint8_t requested_max, uint8_t& floor,
-                                       uint8_t& cap) noexcept;
+    static bool reserve_endpoint_floor(ProxyPool& pool, MatchCount requested_min,
+                                       MatchCount requested_max, MatchCount& floor,
+                                       MatchCount& cap) noexcept;
 
     /// @brief Returns a deleted endpoint's floor above its slot's to the pool
     ///   (the reverse of reserve_endpoint_floor()).
-    static void release_endpoint_floor(ProxyPool& pool, uint8_t floor) noexcept;
+    static void release_endpoint_floor(ProxyPool& pool, MatchCount floor) noexcept;
 
     /**
      * @brief True when a new local endpoint can be named, recorded and announced.

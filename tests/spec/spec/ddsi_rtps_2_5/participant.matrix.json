@@ -192,6 +192,15 @@
       "test_ids": ["TC-PART-8.5.1-013"]
     },
     {
+      "id": "REQ-PART-8.5.3.2-PARTICIPANT-BUDGET",
+      "section": "8.5.3.2",
+      "page": 160,
+      "normativity": "implementation-behavior",
+      "statement": "Every remote participant up to RTPS_MAX_PEERS, below or above the 254 a one-octet handle names, is active at once; each of its readers is matched and addressed at its own locator, and a participant that leaves makes room for another.",
+      "status": "implemented",
+      "test_ids": ["TC-PART-8.5.3-030"]
+    },
+    {
       "id": "REQ-PART-8.5.1-EVICTION-TOTAL",
       "section": "8.5.1",
       "page": 149,
