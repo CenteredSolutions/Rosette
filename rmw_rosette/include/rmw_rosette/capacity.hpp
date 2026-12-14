@@ -7,11 +7,10 @@
  *
  * Every entity comes from a fixed pool, so every limit is a compile-time
  * constant; RMW_ROSETTE_GROW_TABLES lets the discovery tables reach theirs from
- * the heap instead of holding them statically. cmake/rmw_rosette_capacity.cmake chooses them and passes the
- * results to every translation unit; this header restates how the pools
- * follow from those limits and static_asserts that the RTPS participant was
- * sized to hold them. An inconsistent manual override therefore fails to
- * compile instead of failing an entity creation at runtime.
+ * the heap instead of holding them statically. cmake/rmw_rosette_capacity.cmake chooses them and
+ * passes the results to every translation unit; this header restates how the pools follow from
+ * those limits and static_asserts that the RTPS participant was sized to hold them. An inconsistent
+ * manual override therefore fails to compile instead of failing an entity creation at runtime.
  *
  * Application limits (RMW_ROSETTE_MAX_*) count only what the application
  * creates. Client libraries add per-node entities on top:
