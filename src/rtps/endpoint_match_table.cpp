@@ -44,7 +44,7 @@ template <typename Table>
 EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::find_remote(Table& table,
                                                                     const Guid& g) noexcept {
     return table.find_if([&](const RemoteEndpoint& r) {
-        return r.valid() && r.entityId == g.entityId && origins_[r.origin].prefix == g.prefix;
+        return r.valid() && r.entityId == g.entityId && origins_.at(r.origin).prefix == g.prefix;
     });
 }
 
@@ -52,7 +52,7 @@ template <typename Table>
 const EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::find_remote(
     const Table& table, const Guid& g) const noexcept {
     return table.find_if([&](const RemoteEndpoint& r) {
-        return r.valid() && r.entityId == g.entityId && origins_[r.origin].prefix == g.prefix;
+        return r.valid() && r.entityId == g.entityId && origins_.at(r.origin).prefix == g.prefix;
     });
 }
 
@@ -229,7 +229,7 @@ bool EndpointMatchTable::origin_holds(const RemoteOrigin& o, const Locator* loca
         return locator_count == 0u;
     }
 
-    const RemoteLocatorList& l = lists_[o.list];
+    const RemoteLocatorList& l = lists_.at(o.list);
     if (l.count != locator_count) {
         return false;
     }
@@ -243,23 +243,23 @@ bool EndpointMatchTable::origin_holds(const RemoteOrigin& o, const Locator* loca
     return true;
 }
 
-uint8_t EndpointMatchTable::free_list() const noexcept {
-    for (uint8_t i = 0; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
-        if (lists_[i].count == 0u) {
-            return i;
-        }
-    }
-
-    return kNoList;
+uint8_t EndpointMatchTable::free_list() noexcept {
+    const RemoteLocatorList* l = lists_.free_slot();
+    return l != nullptr ? static_cast<uint8_t>(lists_.handle_of(*l)) : kNoList;
 }
 
 void EndpointMatchTable::release_origin(uint8_t origin) noexcept {
-    RemoteOrigin& o = origins_[origin];
+    RemoteOrigin& o = origins_.at(origin);
     --o.users;
-    if ((o.users == 0u) && (o.list != kNoList)) {
-        lists_[o.list] = RemoteLocatorList{};
-        o.list = kNoList;
+    if (o.users != 0u) {
+        return;
     }
+
+    if (o.list != kNoList) {
+        lists_.release(lists_.at(o.list));
+    }
+
+    origins_.release(o);
 }
 
 void EndpointMatchTable::drop_participant_defaults(const GuidPrefix& prefix, const Locator* kept,
@@ -285,24 +285,12 @@ void EndpointMatchTable::drop_participant_defaults(const GuidPrefix& prefix, con
 }
 
 uint8_t EndpointMatchTable::find_origin(const GuidPrefix& prefix, const Locator* locators,
-                                        uint8_t locator_count) const noexcept {
-    uint8_t free_origin = kNoOrigin;
-    for (uint8_t i = 0; i < RTPS_MAX_REMOTE_ORIGINS; ++i) {
-        const RemoteOrigin& o = origins_[i];
-        if (o.users == 0u) {
-            if (free_origin == kNoOrigin) {
-                free_origin = i;
-            }
-
-            continue;
-        }
-
-        if ((o.prefix == prefix) && origin_holds(o, locators, locator_count)) {
-            return i;
-        }
-    }
-
-    return free_origin;
+                                        uint8_t locator_count) noexcept {
+    const RemoteOrigin* held = origins_.find_if([&](const RemoteOrigin& o) {
+        return (o.prefix == prefix) && origin_holds(o, locators, locator_count);
+    });
+    const RemoteOrigin* found = held != nullptr ? held : origins_.free_slot();
+    return found != nullptr ? static_cast<uint8_t>(origins_.handle_of(*found)) : kNoOrigin;
 }
 
 void EndpointMatchTable::store_remote(RemoteEndpoint& slot, const Guid& guid, uint8_t origin,
@@ -318,12 +306,13 @@ void EndpointMatchTable::store_remote(RemoteEndpoint& slot, const Guid& guid, ui
             release_origin(previous);
         }
 
-        RemoteOrigin& o = origins_[origin];
-        if (o.users == 0u) {
+        RemoteOrigin& o = origins_.at(origin);
+        if (!o.alive) {
+            origins_.claim(o);
             o.prefix = guid.prefix;
             o.list = locator_count > 0u ? free_list() : kNoList;
             if (o.list != kNoList) {
-                RemoteLocatorList& l = lists_[o.list];
+                RemoteLocatorList& l = lists_.claim(lists_.at(o.list));
                 l.count = locator_count;
                 for (uint8_t k = 0; k < locator_count; ++k) {
                     l.locators[k] = locators[k];
@@ -422,28 +411,29 @@ uint8_t EndpointMatchTable::evict_unmatched_origin(bool with_list) noexcept {
         }
     });
 
-    for (uint8_t i = 0; i < RTPS_MAX_REMOTE_ORIGINS; ++i) {
-        const RemoteOrigin& o = origins_[i];
-        if ((o.users == 0u) || matched[i] || (with_list && (o.list == kNoList))) {
-            continue;
-        }
-
-        // As in displace_unmatched(), the caller's store reports the change.
-        remote_writers_.for_each([&](RemoteEndpoint& w) {
-            if (w.origin == i) {
-                forget_remote(remote_writers_, w);
-            }
-        });
-        remote_readers_.for_each([&](RemoteEndpoint& r) {
-            if (r.origin == i) {
-                forget_remote(remote_readers_, r);
-            }
-        });
-
-        return i;
+    const RemoteOrigin* unmatched = origins_.find_if([&](const RemoteOrigin& o) {
+        return !matched[origins_.handle_of(o)] && !(with_list && (o.list == kNoList));
+    });
+    if (unmatched == nullptr) {
+        return kNoOrigin;
     }
 
-    return kNoOrigin;
+    // As in displace_unmatched(), the caller's store reports the change.
+    // Forgetting the origin's last endpoint releases it, which leaves it free
+    // at the same handle.
+    const uint8_t i = static_cast<uint8_t>(origins_.handle_of(*unmatched));
+    remote_writers_.for_each([&](RemoteEndpoint& w) {
+        if (w.origin == i) {
+            forget_remote(remote_writers_, w);
+        }
+    });
+    remote_readers_.for_each([&](RemoteEndpoint& r) {
+        if (r.origin == i) {
+            forget_remote(remote_readers_, r);
+        }
+    });
+
+    return i;
 }
 
 template <typename Table>
@@ -456,9 +446,9 @@ EndpointMatchTable::RemoteEndpoint* EndpointMatchTable::admit_remote(
     // locators; the endpoint's own list counts as free when it is the last
     // user of the origin it leaves (store_remote() releases that one first).
     origin = find_origin(guid.prefix, locators, locator_count);
-    const bool frees_own_list = (stored != nullptr) && (origins_[stored->origin].users == 1u)
-                                && (origins_[stored->origin].list != kNoList);
-    const bool list_missing = (origin != kNoOrigin) && (origins_[origin].users == 0u)
+    const bool frees_own_list = (stored != nullptr) && (origins_.at(stored->origin).users == 1u)
+                                && (origins_.at(stored->origin).list != kNoList);
+    const bool list_missing = (origin != kNoOrigin) && !origins_.at(origin).alive
                               && (locator_count > 0u) && (free_list() == kNoList)
                               && !frees_own_list;
     if (!completes_match) {
@@ -972,7 +962,7 @@ void EndpointMatchTable::unmatch_if_relocated(Table& table, bool is_writer, cons
         return;
     }
 
-    if (origin_holds(origins_[stored->origin], locators, count)) {
+    if (origin_holds(origins_.at(stored->origin), locators, count)) {
         return;
     }
 
@@ -1074,13 +1064,13 @@ void EndpointMatchTable::release_participant(const GuidPrefix& prefix) noexcept 
     // The graph observer is left alone; the caller decides what it hears.
     // on_change fires once per forgotten endpoint, as remove_endpoint() does.
     remote_writers_.for_each([&](RemoteEndpoint& w) {
-        if (w.valid() && origins_[w.origin].prefix == prefix) {
+        if (w.valid() && origins_.at(w.origin).prefix == prefix) {
             forget_remote(remote_writers_, w);
             changed();
         }
     });
     remote_readers_.for_each([&](RemoteEndpoint& r) {
-        if (r.valid() && origins_[r.origin].prefix == prefix) {
+        if (r.valid() && origins_.at(r.origin).prefix == prefix) {
             forget_remote(remote_readers_, r);
             changed();
         }
