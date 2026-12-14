@@ -71,7 +71,8 @@ target_include_directories(ros2_c_client_stack_headers SYSTEM INTERFACE ${_r2_in
 # ------------------------------------------------------------
 # Capacity: one rclc node, no parameter server, no rosout (rcl is built with
 # RCL_LOGGING_ENABLED=OFF), over a 1472-octet link. Cache defaults, so a board
-# or the command line can override any of them.
+# or the command line can override any of them. RMW_ROSETTE_GROW_TABLES is off for
+# a firmware OS, so every discovery table is static storage of these sizes.
 # ------------------------------------------------------------
 set(RMW_ROSETTE_MAX_NODES 1 CACHE STRING "Nodes per process")
 set(RMW_ROSETTE_MAX_PUBLISHERS 4 CACHE STRING "Application publishers")

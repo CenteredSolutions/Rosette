@@ -3,8 +3,10 @@
 
 # rmw_rosette capacity model.
 #
-# rmw_rosette allocates nothing at runtime: every entity comes from a fixed
-# pool and every RTPS endpoint from a fixed participant table. This module is
+# Every entity comes from a fixed pool and every RTPS endpoint from a fixed
+# participant table. The discovery tables, which follow the network rather than
+# the application, are fixed too, or grow from a static block up to their limit
+# with RMW_ROSETTE_GROW_TABLES. This module is
 # the one place those sizes are chosen. Applications set the limits below;
 # everything else is derived, so a board configuration cannot size, say, the
 # SEDP tables smaller than the endpoints its nodes will create.
@@ -45,23 +47,46 @@
 # include/rmw_rosette/capacity.hpp states the same relationships and
 # static_asserts them, so an inconsistent override fails to compile.
 
+# RMW_ROSETTE_GROW_TABLES says whether the graph's size is known when the image
+# is built (docs/design/growable_pools.md, "Firmware and host profiles"):
+#
+#   OFF  every discovery table is static storage of exactly its limit, and no
+#        table calls malloc. A board is sized for its worst case, which the
+#        linker map then shows.
+#   ON   each table starts with a small static block and takes more blocks from
+#        the heap as the graph grows, up to its limit, and never gives one
+#        back. For a host, and for a library built before its graph is known.
+#
+# It chooses the default limits below, so set it when a build directory is first
+# configured: limits already in the CMake cache keep their values.
+if(ROSETTE_OS STREQUAL "posix")
+  set(_rr_grow_default ON)
+else()
+  set(_rr_grow_default OFF)
+endif()
+option(RMW_ROSETTE_GROW_TABLES
+       "Grow the discovery tables from the heap, up to their limits, instead of holding every limit statically"
+       ${_rr_grow_default})
+
 # Default limits for the two kinds of build. A microcontroller is sized for
 # itself and a handful of peers. A hosted build is a workstation or CI job on
 # a whole robot's graph (the rosette_ros_base image ships it), and Linux pages
-# in only the pool memory a process touches, so its limits follow the graph:
+# in only the pool memory a process touches, so its limits follow the graph. The
+# limits of the last five rows are the discovery tables'; a host that grows them
+# pays for the graph it meets, so its limits are higher than a fixed host's:
 #
-# | Limit                     | MCU | Host | Why the host value                     |
-# |---------------------------|-----|------|----------------------------------------|
-# | contexts                  |   1 |    4 | the CLI opens one beside a daemon/node |
-# | nodes                     |   4 |    8 | a small composed container             |
-# | publishers, subscriptions |  16 |   64 | a test harness or bridge script        |
-# | services                  |   4 |   16 | a driver or composed container's API   |
-# | clients                   |   4 |   16 | Jazzy `ros2 param` opens 6 at once     |
-# | remote participants       |  32 |  128 | one per ROS 2 process on the network   |
-# | matched endpoints (cap)   |  16 |  128 | /rosout hears every node               |
-# | matched readers, writers  | sum | 1024 | the shared proxy pools under that cap  |
-# | remote endpoints          | 128 |  512 | about 9 per node; extras are displaced |
-# | endpoint locator lists    |  32 |  128 | one per Fast DDS peer (see below)      |
+# | Limit                     | MCU | Host, fixed | Host | Why the host value                     |
+# |---------------------------|-----|-------------|------|----------------------------------------|
+# | contexts                  |   1 |           4 |    4 | the CLI opens one beside a daemon/node |
+# | nodes                     |   4 |           8 |    8 | a small composed container             |
+# | publishers, subscriptions |  16 |          64 |   64 | a test harness or bridge script        |
+# | services                  |   4 |          16 |   16 | a driver or composed container's API   |
+# | clients                   |   4 |          16 |   16 | Jazzy `ros2 param` opens 6 at once     |
+# | remote participants       |  32 |         128 |  320 | one per ROS 2 process on the network   |
+# | matched endpoints (cap)   |  16 |         128 |  320 | /rosout hears every node               |
+# | matched readers, writers  | sum |        1024 | 2048 | the shared proxy pools under that cap  |
+# | remote endpoints          | 128 |         512 | 3072 | about 9 per node; extras are displaced |
+# | endpoint locator lists    |  32 |         128 |  320 | one per Fast DDS peer (see below)      |
 #
 # Stock Fast DDS gives each participant's ros_discovery_info reader a unicast
 # port of its own, so every Fast DDS peer holds one endpoint locator list
@@ -72,23 +97,26 @@
 #
 # A table's handles are one octet while it holds fewer than 255 entries and two
 # above that (rosette/rtps/table_index.hpp), so a build may track any number of
-# participants up to 32767. Every limit is static storage: 300 participants
-# also need RMW_ROSETTE_MATCHED_READERS and RMW_ROSETTE_MATCHED_WRITERS to hold
-# ros_discovery_info's 300 matches beside every other endpoint's.
-#
-# The host column costs about 1.2 MB of bss and 1 MB of peak RSS in
-# `ros2 node list`, which then lists 60 of 60 peers where the MCU column
-# lists 28.
+# participants up to 32767. RMW_ROSETTE_MATCHED_READERS and
+# RMW_ROSETTE_MATCHED_WRITERS must hold one ros_discovery_info match for each
+# participant beside every other endpoint's.
 if(ROSETTE_OS STREQUAL "posix")
   set(_rr_contexts_default 4)
   set(_rr_nodes_default 8)
   set(_rr_topics_default 64)
   set(_rr_services_default 16)
   set(_rr_clients_default 16)
-  set(_rr_participants_default 128)
-  set(_rr_matched_default 128)
-  set(_rr_proxies_default 1024)
-  set(_rr_remote_endpoints_default 512)
+  if(RMW_ROSETTE_GROW_TABLES)
+    set(_rr_participants_default 320)
+    set(_rr_matched_default 320)
+    set(_rr_proxies_default 2048)
+    set(_rr_remote_endpoints_default 3072)
+  else()
+    set(_rr_participants_default 128)
+    set(_rr_matched_default 128)
+    set(_rr_proxies_default 1024)
+    set(_rr_remote_endpoints_default 512)
+  endif()
 else()
   set(_rr_contexts_default 1)
   set(_rr_nodes_default 4)
@@ -210,15 +238,67 @@ if(_rr_local_endpoints GREATER 253)
                       "SEDP history limit of 253; lower the RMW_ROSETTE_MAX_* limits")
 endif()
 
+# Blocks of the tables that grow. A host takes larger blocks, since a block it
+# does not fill costs it little; a board takes small ones.
+if(ROSETTE_OS STREQUAL "posix")
+  set(_rr_participant_block 32)
+  set(_rr_endpoint_block 64)
+else()
+  set(_rr_participant_block 4)
+  set(_rr_endpoint_block 16)
+endif()
+
+#[[
+Sizes one table's static block, which is also the size of each block it grows by.
+
+`limit` names the variable holding the table's limit and `block` the one to
+write. `smallest` is the least a block may hold; the block is a power of two of
+at least that, large enough to reach the limit in 256 blocks
+(grow_only_blocks.hpp). A limit past one block is rounded up to whole blocks,
+as a fixed-handle table requires, so a table that grows holds at least what was
+asked for. A limit within one block, and every limit without
+RMW_ROSETTE_GROW_TABLES, is the block itself: a static table of exactly that
+size.
+]]
+function(_rr_size_table limit block smallest)
+  set(entries ${${limit}})
+  set(size 1)
+  while(size LESS smallest)
+    math(EXPR size "${size} * 2")
+  endwhile()
+
+  math(EXPR reach "${size} * 256")
+  while(reach LESS entries)
+    math(EXPR size "${size} * 2")
+    math(EXPR reach "${size} * 256")
+  endwhile()
+
+  if(RMW_ROSETTE_GROW_TABLES AND entries GREATER size)
+    math(EXPR entries "((${entries} + ${size} - 1) / ${size}) * ${size}")
+  else()
+    set(size ${entries})
+  endif()
+
+  set(${limit} ${entries} PARENT_SCOPE)
+  set(${block} ${size} PARENT_SCOPE)
+endfunction()
+
+set(_rr_active_peers ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
+_rr_size_table(_rr_active_peers _rr_active_peers_block ${_rr_participant_block})
+set(_rr_known_peers ${RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS})
+_rr_size_table(_rr_known_peers _rr_known_peers_block ${_rr_participant_block})
+
 # The endpoint match table holds local and remote endpoints alike, and
 # tracks only pairs that involve a local endpoint.
 math(EXPR _rr_known_writers "${_rr_rtps_writers} + ${RMW_ROSETTE_MAX_REMOTE_ENDPOINTS}")
 math(EXPR _rr_known_readers "${_rr_rtps_readers} + ${RMW_ROSETTE_MAX_REMOTE_ENDPOINTS}")
+_rr_size_table(_rr_known_writers _rr_known_writers_block ${_rr_endpoint_block})
+_rr_size_table(_rr_known_readers _rr_known_readers_block ${_rr_endpoint_block})
 
 # Every participant's endpoints share one origin, and each that holds a
 # locator list takes a second (endpoint_match_table.hpp, Storage).
 if(RMW_ROSETTE_REMOTE_LOCATOR_LISTS STREQUAL "")
-  set(_rr_locator_lists ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
+  set(_rr_locator_lists ${_rr_active_peers})
 else()
   set(_rr_locator_lists ${RMW_ROSETTE_REMOTE_LOCATOR_LISTS})
 endif()
@@ -227,31 +307,36 @@ if(_rr_locator_lists LESS 1)
                       "(${_rr_locator_lists}) must be at least 1")
 endif()
 
-math(EXPR _rr_remote_origins "${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS} + ${_rr_locator_lists}")
+_rr_size_table(_rr_locator_lists _rr_locator_lists_block ${_rr_participant_block})
+
+# One origin per participant and one per list, so a block holds both.
+math(EXPR _rr_remote_origins "${_rr_active_peers} + ${_rr_locator_lists}")
+math(EXPR _rr_origin_block "2 * ${_rr_participant_block}")
+_rr_size_table(_rr_remote_origins _rr_remote_origins_block ${_rr_origin_block})
 if(_rr_remote_origins GREATER 65534)
   message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS + "
                       "RMW_ROSETTE_REMOTE_LOCATOR_LISTS (${_rr_remote_origins}) must be at most 65534")
 endif()
 
-# Proxy pools. The ros_discovery_info writer's floor and cap are both
-# RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS; every other endpoint's cap is
-# RMW_ROSETTE_MAX_MATCHED_ENDPOINTS.
+# Proxy pools. The ros_discovery_info endpoints' cap is one proxy per active
+# participant and their floor the active participants held statically; every
+# other endpoint's cap is RMW_ROSETTE_MAX_MATCHED_ENDPOINTS.
 if(RMW_ROSETTE_MATCHED_READERS STREQUAL "")
   math(EXPR _rr_reader_proxies
-       "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS} + ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
+       "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS} + ${_rr_active_peers}")
 else()
   set(_rr_reader_proxies ${RMW_ROSETTE_MATCHED_READERS})
 endif()
 if(RMW_ROSETTE_MATCHED_WRITERS STREQUAL "")
   math(EXPR _rr_writer_proxies
-       "(${_rr_rtps_readers} - ${_rr_participant_readers}) * ${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS} + ${_rr_participant_readers} * ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
+       "(${_rr_rtps_readers} - ${_rr_participant_readers}) * ${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS} + ${_rr_participant_readers} * ${_rr_active_peers}")
 else()
   set(_rr_writer_proxies ${RMW_ROSETTE_MATCHED_WRITERS})
 endif()
 math(EXPR _rr_min_reader_proxies
-     "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
+     "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${_rr_active_peers}")
 math(EXPR _rr_min_writer_proxies
-     "(${_rr_rtps_readers} - ${_rr_participant_readers}) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${_rr_participant_readers} * ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
+     "(${_rr_rtps_readers} - ${_rr_participant_readers}) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${_rr_participant_readers} * ${_rr_active_peers}")
 if(_rr_reader_proxies LESS _rr_min_reader_proxies OR _rr_reader_proxies GREATER 65534)
   message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_MATCHED_READERS (${_rr_reader_proxies}) must be "
                       "${_rr_min_reader_proxies} to 65534: one floor per writer and one proxy per "
@@ -262,6 +347,18 @@ if(_rr_writer_proxies LESS _rr_min_writer_proxies OR _rr_writer_proxies GREATER 
                       "${_rr_min_writer_proxies} to 65534: one floor per reader")
 endif()
 
+# A static proxy block holds every endpoint's floor, so no floor waits on the heap.
+set(_rr_discovery_floor ${_rr_active_peers_block})
+if(_rr_discovery_floor LESS RMW_ROSETTE_MIN_MATCHED_ENDPOINTS)
+  set(_rr_discovery_floor ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS})
+endif()
+math(EXPR _rr_reader_floors
+     "(${_rr_rtps_writers} - 1) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${_rr_discovery_floor}")
+math(EXPR _rr_writer_floors
+     "(${_rr_rtps_readers} - ${_rr_participant_readers}) * ${RMW_ROSETTE_MIN_MATCHED_ENDPOINTS} + ${_rr_participant_readers} * ${_rr_discovery_floor}")
+_rr_size_table(_rr_reader_proxies _rr_reader_proxies_block ${_rr_reader_floors})
+_rr_size_table(_rr_writer_proxies _rr_writer_proxies_block ${_rr_writer_floors})
+
 # Match records: every bound match holds a proxy, so one record per proxy in
 # both pools, plus the matches that wait for one.
 if(RMW_ROSETTE_MATCH_WAITERS LESS 0)
@@ -269,6 +366,9 @@ if(RMW_ROSETTE_MATCH_WAITERS LESS 0)
 endif()
 math(EXPR _rr_match_records
      "${_rr_reader_proxies} + ${_rr_writer_proxies} + ${RMW_ROSETTE_MATCH_WAITERS}")
+math(EXPR _rr_static_records
+     "${_rr_reader_proxies_block} + ${_rr_writer_proxies_block} + ${RMW_ROSETTE_MATCH_WAITERS}")
+_rr_size_table(_rr_match_records _rr_match_records_block ${_rr_static_records})
 
 if(RMW_ROSETTE_MAX_DATAGRAM_SIZE LESS 512 OR RMW_ROSETTE_MAX_DATAGRAM_SIZE GREATER 65507)
   message(FATAL_ERROR "RMW_ROSETTE_MAX_DATAGRAM_SIZE must be between 512 and 65507")
@@ -445,6 +545,16 @@ message(STATUS "rmw_rosette capacity: ${_rr_publishers} publishers, "
                "(${_rr_services} of them depth-${RMW_ROSETTE_REPLY_DEPTH} reply writers), "
                "${_rr_rtps_readers} RTPS readers, ${_rr_reader_proxies} reader proxies, "
                "${_rr_writer_proxies} writer proxies, ${_rr_assembly_slots} assembly slots")
+if(RMW_ROSETTE_GROW_TABLES)
+  message(STATUS "rmw_rosette discovery tables grow (static block/limit): "
+                 "participants ${_rr_active_peers_block}/${_rr_active_peers}, "
+                 "known ${_rr_known_peers_block}/${_rr_known_peers}, "
+                 "writers ${_rr_known_writers_block}/${_rr_known_writers}, "
+                 "readers ${_rr_known_readers_block}/${_rr_known_readers}, "
+                 "reader proxies ${_rr_reader_proxies_block}/${_rr_reader_proxies}, "
+                 "writer proxies ${_rr_writer_proxies_block}/${_rr_writer_proxies}, "
+                 "match records ${_rr_match_records_block}/${_rr_match_records}")
+endif()
 
 #[[
 Applies the capacity model to a target as compile definitions.
@@ -484,8 +594,8 @@ function(rmw_rosette_apply_capacity target)
     RTPS_MAX_LOCAL_WRITERS=${_rr_rtps_writers}
     RTPS_MAX_LOCAL_READERS=${_rr_rtps_readers}
     ${_rr_local_name_definition}
-    RTPS_MAX_PEERS=${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}
-    RTPS_MAX_KNOWN_PEERS=${RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS}
+    RTPS_MAX_PEERS=${_rr_active_peers}
+    RTPS_MAX_KNOWN_PEERS=${_rr_known_peers}
     RTPS_MAX_REMOTE_LOCATOR_LISTS=${_rr_locator_lists}
     RTPS_MAX_REMOTE_ORIGINS=${_rr_remote_origins}
     RTPS_MAX_MATCHED_READERS=${RMW_ROSETTE_MAX_MATCHED_ENDPOINTS}
@@ -512,7 +622,24 @@ function(rmw_rosette_apply_capacity target)
     RTPS_FRAGMENT_REPAIR_WORDS=${_rr_repair_words}
     RTPS_POOL_CLASS4_COUNT=${_rr_pool4}u
     RTPS_ASSEMBLY_SLOTS=${_rr_assembly_slots}u
+    RTPS_ACTIVE_PEERS_BLOCK=${_rr_active_peers_block}
+    RTPS_KNOWN_PEERS_BLOCK=${_rr_known_peers_block}
+    RTPS_DISCOVERED_WRITERS_BLOCK=${_rr_known_writers_block}
+    RTPS_DISCOVERED_READERS_BLOCK=${_rr_known_readers_block}
+    RTPS_REMOTE_LOCATOR_LISTS_BLOCK=${_rr_locator_lists_block}
+    RTPS_REMOTE_ORIGINS_BLOCK=${_rr_remote_origins_block}
+    RTPS_MATCH_RECORDS_BLOCK=${_rr_match_records_block}
   )
+  # Defining a proxy block compiles growth into every proxy lookup
+  # (proxy_pool.hpp), so a pool that is one static block leaves it undefined.
+  if(_rr_reader_proxies_block LESS _rr_reader_proxies)
+    target_compile_definitions(${target} PRIVATE
+      RTPS_READER_PROXY_POOL_BLOCK=${_rr_reader_proxies_block})
+  endif()
+  if(_rr_writer_proxies_block LESS _rr_writer_proxies)
+    target_compile_definitions(${target} PRIVATE
+      RTPS_WRITER_PROXY_POOL_BLOCK=${_rr_writer_proxies_block})
+  endif()
   if(ROSETTE_RTPS_POOL_STATS)
     target_compile_definitions(${target} PRIVATE RTPS_BUFPOOL_STATS=1)
   endif()

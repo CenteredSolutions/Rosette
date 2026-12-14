@@ -98,7 +98,7 @@ a board's losses against real stock traffic.
 
 ### Capacity
 
-Nothing is allocated at runtime. `cmake/rmw_rosette_capacity.cmake` derives
+`cmake/rmw_rosette_capacity.cmake` derives
 every pool, RTPS table, SEDP history, and buffer-pool size from a few limits
 (`RMW_ROSETTE_MAX_NODES`, `_PUBLISHERS`, `_SUBSCRIPTIONS`, `_SERVICES`,
 `_CLIENTS`, `_REMOTE_PARTICIPANTS`, `_REMOTE_ENDPOINTS`, `_MAX_DATAGRAM_SIZE`,
@@ -107,9 +107,20 @@ plus the entities client libraries create per node
 (`RMW_ROSETTE_PARAMETER_SERVICES_PER_NODE`, default 6; set 0 for `rclc`
 without a parameter server). `include/rmw_rosette/capacity.hpp` static_asserts
 the same relationships. A hosted (posix) build defaults to limits sized for a
-robot's whole graph (128 remote participants, 128 matches per endpoint) rather
+robot's whole graph (320 remote participants, 320 matches per endpoint) rather
 than a microcontroller's few peers; the table at the top of
-`rmw_rosette_capacity.cmake` lists both columns.
+`rmw_rosette_capacity.cmake` lists every default.
+
+`RMW_ROSETTE_GROW_TABLES` chooses how the discovery tables hold those limits:
+
+| Value | Default for | Discovery tables |
+|---|---|---|
+| `ON` | hosted builds | start small and take blocks from the heap as the graph grows, up to the limits, which round up to whole blocks (300 participants becomes 320) |
+| `OFF` | firmware | static storage of exactly the limits; no table uses the heap |
+
+Set it `ON` for a library built before its graph is known, such as a prebuilt
+microcontroller library. It also chooses a hosted build's default limits, so set
+it when a build directory is first configured.
 
 ## Known gaps
 
