@@ -47,6 +47,7 @@ References:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import random
 import resource
@@ -252,12 +253,27 @@ class SimParticipant:
         }
 
     def shutdown(self) -> None:
-        """Shuts the context down, which ends the executor's spin, then destroys the nodes."""
+        """Ends the participant: stops its executor, then destroys its nodes and context.
+
+        Destroying the context is what deletes the DDS participant, which then
+        sends its SPDP dispose; without it the participant keeps announcing
+        itself and the network never sees it leave. rclpy defers that deletion
+        until nothing refers to the context, and the timer and client
+        callbacks hold it in reference cycles, so this drops every reference
+        the participant keeps; the caller's gc.collect() then frees it. The
+        facing names stay for report().
+        """
         rclpy.try_shutdown(context=self.context)
         self.thread.join(timeout=5.0)
         self.executor.shutdown()
         for node in self.nodes:
             node.destroy_node()
+
+        self.context.destroy()
+        self.nodes = []
+        self.facing = [(name, kind, None) for name, kind, _handle in self.facing]
+        self.executor = None
+        self.context = None
 
 
 def parse_args() -> argparse.Namespace:
@@ -384,7 +400,11 @@ def main() -> int:
     deadline = t0 + args.duration_sec
     restarts = 0
     while time.monotonic() < deadline:
-        restarts += churn(sims, args.domain, facing, args.watch_node, t0)
+        replaced = churn(sims, args.domain, facing, args.watch_node, t0)
+        if replaced:
+            gc.collect()  # Deletes the replaced participants; see SimParticipant.shutdown().
+
+        restarts += replaced
         time.sleep(max(0.0, min(0.25, deadline - time.monotonic())))
 
     ok = summarize(sims, args.watch_node, startup_s, restarts)
