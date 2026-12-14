@@ -55,9 +55,18 @@
       "section": "8.5.3",
       "page": 157,
       "normativity": "implementation-limit",
-      "statement": "Peer table capacity is bounded; additional peers beyond RTPS_MAX_PEERS are rejected without corrupting existing entries.",
+      "statement": "Peer table capacity is bounded; a new participant beyond RTPS_MAX_KNOWN_PEERS is dropped without corrupting existing entries, and admitted from a later announcement once a lease expiry frees a record.",
       "status": "implemented",
-      "test_ids": ["TC-SPDP-8.5.3-003"]
+      "test_ids": ["TC-SPDP-8.5.3-003", "TC-SPDP-8.5.3-014"]
+    },
+    {
+      "id": "REQ-SPDP-8.5.3-KNOWN-PEER-STORAGE",
+      "section": "8.5.3",
+      "page": 157,
+      "normativity": "implementation-behavior",
+      "statement": "A known participant's record keeps its address from admission to removal while the table grows from its static block toward RTPS_MAX_KNOWN_PEERS; records released by lease expiry during a walk do not cause other records to be skipped, and a scan visits each remaining record once.",
+      "status": "implemented",
+      "test_ids": ["TC-SPDP-8.5.3-013", "TC-SPDP-8.5.3-015"]
     },
     {
       "id": "REQ-SPDP-8.5.3.2-UDP-LOCATORS-KEPT",

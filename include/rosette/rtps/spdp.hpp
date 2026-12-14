@@ -74,6 +74,7 @@
 
 #include "locator_ranking.hpp"
 #include "message_builder.hpp"
+#include "stable_table.hpp"
 #include "types.hpp"
 
 namespace rosette::rtps {
@@ -261,14 +262,26 @@ struct DiscoveredParticipant {
 // The participant decides who is active (participant_peer_tiers.cpp); the
 // reader keeps the records and the slots. Neither moves while in use: an
 // active slot stays put until its peer is parked or removed, since matched
-// proxies refer to its locator lists.
+// proxies refer to its locator lists. Records live in a StableTable: a static
+// block of RTPS_KNOWN_PEERS_BLOCK, then heap blocks of the same size up to
+// RTPS_MAX_KNOWN_PEERS, never freed, so a record keeps its address from
+// admission to removal.
 //
-// References: docs/design/two_tier_peer_table.md.
+// References: docs/design/two_tier_peer_table.md, docs/design/growable_pools.md.
 // ============================================================
 
 /// Records of known participants, active or not; size it for the network.
+/// The table's budget: it holds at most this many.
 #ifndef RTPS_MAX_KNOWN_PEERS
 #define RTPS_MAX_KNOWN_PEERS RTPS_MAX_PEERS
+#endif
+
+/// Records allocated statically; the table takes more from the heap, a block
+/// of this many at a time, up to RTPS_MAX_KNOWN_PEERS. Equal to it, the
+/// table never touches the heap; smaller, it must be a power of two that
+/// divides RTPS_MAX_KNOWN_PEERS.
+#ifndef RTPS_KNOWN_PEERS_BLOCK
+#  define RTPS_KNOWN_PEERS_BLOCK RTPS_MAX_KNOWN_PEERS
 #endif
 
 /// How long an active peer must go without sending SEDP DATA before it can
@@ -649,8 +662,9 @@ public:
      * @param[in] now_ms        Current rosette::platform::monotonic_ms().
      * @return The peer's record when the announcement was accepted (a lease
      *   renewed or a record written), so the caller can read the lease it
-     *   now runs on; null when the payload does not decode or the known-peer
-     *   table is full, in which case no record or lease changes. The record
+     *   now runs on; null when the payload does not decode or a new peer
+     *   finds the known-peer table full (at RTPS_MAX_KNOWN_PEERS, or the heap
+     *   refuses its next block), in which case no record or lease changes. The record
      *   lives in the reader's table and stays valid until the peer is
      *   forgotten.
      *
@@ -659,7 +673,8 @@ public:
      *   payload carrying its own GUID; an empty, malformed, or foreign
      *   payload leaves it unchanged.
      * - Covered by: TC-PART-8.5.3-011 (renewal), TC-PART-8.5.3-014
-     *   (malformed and foreign payloads), TC-SPDP-8.5.3-001..007.
+     *   (malformed and foreign payloads), TC-SPDP-8.5.3-001..007,
+     *   TC-SPDP-8.5.3-013..015 (records at a fixed address, the full table).
      *
      * References:
      * - OMG DDSI-RTPS 2.5 §8.5.3.2 (lease), §8.5.3.3 (SPDP reader),
@@ -777,22 +792,14 @@ public:
     // Iterate over live peers, active or not.
     // fn : void(const PeerEntry&) or void(PeerEntry&)
     // ----------------------------------------------------------
-    template<typename Fn>
+    template <typename Fn>
     void for_each_peer(Fn&& fn) const noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive) {
-                fn(peers_[i]);
-            }
-        }
+        peers_.for_each(fn);
     }
 
     template <typename Fn>
     void for_each_peer(Fn&& fn) noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive) {
-                fn(peers_[i]);
-            }
-        }
+        peers_.for_each(fn);
     }
 
     /// @brief Live peers, active or not.
@@ -818,20 +825,16 @@ public:
     }
 
     const PeerEntry* find_peer(const GuidPrefix& prefix) const noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive && peers_[i].guidPrefix == prefix) {
-                return &peers_[i];
-            }
-        }
-
-        return nullptr;
+        return peers_.find_if(
+            [&prefix](const PeerEntry& peer) noexcept { return peer.guidPrefix == prefix; });
     }
 
 private:
     /// Ranks against no addresses until set_local_subnets() is called.
     static const LocalSubnets kNoSubnets;
 
-    PeerEntry peers_[RTPS_MAX_KNOWN_PEERS] = {};
+    using PeerTable = StableTable<PeerEntry, RTPS_KNOWN_PEERS_BLOCK, RTPS_MAX_KNOWN_PEERS>;
+    PeerTable peers_;
     DiscoveredParticipant slots_[RTPS_MAX_PEERS] = {};
     bool slot_used_[RTPS_MAX_PEERS] = {};
     /// The announcement on_data() is processing, while on_new_peer runs.
@@ -843,16 +846,6 @@ private:
 
     /// @brief Removes a known peer: reports it, then frees its slot and record.
     void forget(PeerEntry& peer) noexcept;
-
-    PeerEntry* find_free() noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (!peers_[i].alive) {
-                return &peers_[i];
-            }
-        }
-
-        return nullptr;
-    }
 
     /**
      * @brief Decodes an SPDP PL_CDR payload into participant data.

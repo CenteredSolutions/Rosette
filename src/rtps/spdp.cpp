@@ -494,7 +494,7 @@ const PeerEntry* SpdpReader::on_data(const GuidPrefix& sender_prefix, const Octe
     PeerEntry* record = find_peer(parsed.guidPrefix);
     const bool is_new = record == nullptr;
     if (is_new) {
-        record = find_free();
+        record = peers_.allocate();
         if (record == nullptr) {
             RTPS_LOG_W("spdp", "known-peer table full, dropping %02x%02x%02x%02x",
                        parsed.guidPrefix.value[0], parsed.guidPrefix.value[1],
@@ -502,8 +502,6 @@ const PeerEntry* SpdpReader::on_data(const GuidPrefix& sender_prefix, const Octe
             return nullptr;
         }
 
-        *record = PeerEntry{};
-        record->alive = true;
         RTPS_LOG_I("spdp", "new participant %02x%02x%02x%02x%02x%02x lease=%lums",
                    parsed.guidPrefix.value[0], parsed.guidPrefix.value[1],
                    parsed.guidPrefix.value[2], parsed.guidPrefix.value[3],
@@ -545,13 +543,15 @@ const PeerEntry* SpdpReader::on_data(const GuidPrefix& sender_prefix, const Octe
 
 uint32_t SpdpReader::ms_until_next_expiry(uint32_t now_ms) const noexcept {
     uint32_t next = UINT32_MAX;
-    for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-        if (!peers_[i].alive) continue;
+    for_each_peer([&next, now_ms](const PeerEntry& peer) noexcept {
         // Same wrap-safe "already past" test tick() applies.
-        const uint32_t left = peers_[i].leaseExpiryMs - now_ms;
+        const uint32_t left = peer.leaseExpiryMs - now_ms;
         const uint32_t wait = (left > 0x80000000u) ? 0u : left;
-        if (wait < next) next = wait;
-    }
+        if (wait < next) {
+            next = wait;
+        }
+    });
+
     return next;
 }
 
@@ -563,7 +563,7 @@ void SpdpReader::forget(PeerEntry& peer) noexcept {
     }
 
     deactivate(peer);
-    peer.alive = false;
+    peers_.release(peer);
 }
 
 bool SpdpReader::remove_peer(const GuidPrefix& prefix) noexcept {
@@ -580,11 +580,7 @@ bool SpdpReader::remove_peer(const GuidPrefix& prefix) noexcept {
 
 uint32_t SpdpReader::tick(uint32_t now_ms) noexcept {
     uint32_t next = UINT32_MAX;
-    for (PeerEntry& peer : peers_) {
-        if (!peer.alive) {
-            continue;
-        }
-
+    peers_.for_each([&](PeerEntry& peer) noexcept {
         // Wrap-safe: an expiry in the past, or one so far ahead that it can
         // only be a past time seen across a wrap of monotonic_ms().
         const bool expired =
@@ -598,7 +594,7 @@ uint32_t SpdpReader::tick(uint32_t now_ms) noexcept {
         } else if (peer.leaseExpiryMs - now_ms < next) {
             next = peer.leaseExpiryMs - now_ms;
         }
-    }
+    });
 
     return next;
 }
