@@ -395,6 +395,19 @@ because building and sending the messages dominates it. A larger budget
 costs an idle growing context almost nothing: 385 KB static at 320
 participants against 383 KB at 128.
 
+In a whole process the gain is reach rather than memory. An `rclpy` node in the
+Humble image, on a network of 300 Fast DDS participants that ignore each other,
+with the default limits of each setting:
+
+| Build | Nodes listed after 10 s | Peak RSS | CPU, 10 s run |
+|---|---:|---:|---:|
+| `RMW_ROSETTE_GROW_TABLES=ON` | 300 of 300 | 44.5 MB | 0.7 s |
+| `RMW_ROSETTE_GROW_TABLES=OFF` | 128 of 300 | 45.1 MB | 0.6 s |
+| `rmw_fastrtps_cpp` | 300 of 300 | 70.2 MB | 5.3 s |
+
+Alone on the network both settings peak at 43.5 MB, since Python accounts for
+nearly all of it.
+
 ## Not in this design
 
 - **Linked lists of separately allocated entries.** Each 16-octet origin
