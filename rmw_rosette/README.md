@@ -106,7 +106,10 @@ every pool, RTPS table, SEDP history, and buffer-pool size from a few limits
 plus the entities client libraries create per node
 (`RMW_ROSETTE_PARAMETER_SERVICES_PER_NODE`, default 6; set 0 for `rclc`
 without a parameter server). `include/rmw_rosette/capacity.hpp` static_asserts
-the same relationships.
+the same relationships. A hosted (posix) build defaults to limits sized for a
+robot's whole graph (128 remote participants, 128 matches per endpoint) rather
+than a microcontroller's few peers; the table at the top of
+`rmw_rosette_capacity.cmake` lists both columns.
 
 ## Known gaps
 

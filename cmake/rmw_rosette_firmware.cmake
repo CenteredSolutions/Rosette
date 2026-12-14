@@ -130,6 +130,7 @@ add_library(rmw_rosette_static STATIC
   ${_rr_dir}/src/service_endpoints.cpp
   ${_rr_dir}/src/compat/cyclone_request_header.cpp
   ${_rr_dir}/src/compat/cyclone_service_user_data.cpp
+  ${_rr_dir}/src/compat/service_dialect.cpp
   ${ROSETTE_RTPS_PROTOCOL_SOURCES}
   ${ROSETTE_RTPS_IO_SOURCES}
   ${ROSETTE_ROOT}/src/rtps/rtps_stdio_log.cpp
