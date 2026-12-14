@@ -991,6 +991,10 @@ public:
     /// proxy: below the cap, and below the floor or with an unpromised one free.
     bool may_add_reader() const noexcept { return pool_.may_bind(readers_); }
 
+    /// @brief Secures a proxy for the next matched_reader_add() of a new
+    /// reader, growing the pool if it must (ProxyPool::make_room()).
+    bool make_room_for_reader() noexcept { return pool_.make_room(readers_); }
+
 protected:
     /**
      * @brief Binds the writer to storage owned by the derived object.
@@ -1589,13 +1593,13 @@ private:
 namespace detail {
 /// @brief The storage of a StatefulWriterStorage, as a base class so it is
 /// constructed before the StatefulWriter base that points into it.
-template <uint8_t Depth, MatchCount MaxReaders>
+template <uint8_t Depth, MatchCount MaxReaders, MatchCount kBlock>
 struct StatefulWriterSlots {
     HistoryCacheStorage<Depth> history;
-    ProxyPoolStorage<ReaderProxy, MaxReaders> proxies;
+    ProxyPoolStorage<ReaderProxy, kBlock, MaxReaders> proxies;
 
-    /// Promises the whole private pool to its one writer, whose floor is MaxReaders.
-    StatefulWriterSlots() noexcept { (void)proxies.reserve(MaxReaders); }
+    /// Promises the static block to its one writer, whose floor is kBlock.
+    StatefulWriterSlots() noexcept { (void)proxies.reserve(kBlock); }
 };
 }  // namespace detail
 
@@ -1603,16 +1607,19 @@ struct StatefulWriterSlots {
  * @brief A StatefulWriter with a KEEP_LAST(Depth) history and a private pool
  *   of MaxReaders reader proxies.
  *
- * Its capacity is its own and always available: floor and cap are both
- * MaxReaders. The SEDP builtin writers, which must never wait for a proxy,
- * are of this kind. Holds only the storage; every operation is
- * StatefulWriter's.
+ * Its capacity is its own: no other endpoint takes from it. The floor is the
+ * static block and the cap is MaxReaders; by default both are MaxReaders and
+ * the pool never touches the heap. The SEDP builtin writers are of this kind.
+ * Holds only the storage; every operation is StatefulWriter's.
  *
  * @tparam Depth      KEEP_LAST depth (§8.3.3), at least 1.
  * @tparam MaxReaders Most readers matched at once, at least 1.
+ * @tparam kBlock     Proxies held statically; smaller than MaxReaders, the
+ *   pool grows by this many, as ProxyPoolStorage does.
  */
-template <uint8_t Depth = 1, MatchCount MaxReaders = RTPS_MAX_MATCHED_READERS>
-class StatefulWriterStorage : private detail::StatefulWriterSlots<Depth, MaxReaders>,
+template <uint8_t Depth = 1, MatchCount MaxReaders = RTPS_MAX_MATCHED_READERS,
+          MatchCount kBlock = MaxReaders>
+class StatefulWriterStorage : private detail::StatefulWriterSlots<Depth, MaxReaders, kBlock>,
                               public StatefulWriter {
     static_assert(Depth >= 1, "Depth must be >= 1");
     static_assert(MaxReaders >= 1, "MaxReaders must be >= 1");
@@ -1633,7 +1640,7 @@ public:
                           uint32_t nack_delay_ms = RTPS_NACK_RESPONSE_DELAY_MS,
                           uint32_t hb_period_ms = RTPS_HEARTBEAT_PERIOD_MS) noexcept
         : StatefulWriter(guid, reliability, durability, transport, this->history, this->proxies,
-                         MaxReaders, MaxReaders, nack_delay_ms, hb_period_ms) {}
+                         kBlock, MaxReaders, nack_delay_ms, hb_period_ms) {}
 };
 
 namespace detail {

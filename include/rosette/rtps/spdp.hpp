@@ -320,6 +320,12 @@ static_assert(RTPS_MAX_KNOWN_PEERS >= RTPS_MAX_PEERS && RTPS_MAX_KNOWN_PEERS <= 
 /// Index of an active peer's slot.
 using ActiveSlot = TableIndex<RTPS_MAX_PEERS>;
 
+/// An active peer's slot: its discovery data, and whether a peer holds it.
+/// Derived, so that `alive` takes the data's tail padding and no RAM of its own.
+struct ActivePeer : DiscoveredParticipant {
+    bool alive = false;
+};
+
 /// A known participant's record in SpdpReader's peer table.
 struct PeerEntry {
     /// activeSlot of a peer without an active slot.
@@ -770,6 +776,10 @@ public:
      */
     const DiscoveredParticipant* activate(PeerEntry& peer) noexcept;
 
+    /// @brief Secures a slot for the next activate(), growing the slots if it
+    /// must; false at RTPS_MAX_PEERS active or when the heap refuses a block.
+    bool make_room_for_peer() noexcept { return slots_.free_slot() != nullptr; }
+
     /**
      * @brief Frees a peer's active slot.
      *
@@ -788,7 +798,7 @@ public:
 
     /// @brief The full discovery data of an active peer, or null.
     const DiscoveredParticipant* active_data(const PeerEntry& peer) const noexcept {
-        return peer.active() ? &slots_[peer.activeSlot] : nullptr;
+        return peer.active() ? &slots_.at(peer.activeSlot) : nullptr;
     }
 
     // ----------------------------------------------------------
@@ -815,10 +825,7 @@ public:
     /// @brief Peers SEDP is exchanged with; at most RTPS_MAX_PEERS.
     uint16_t active_count() const noexcept {
         uint16_t n = 0;
-        for (bool used : slot_used_) {
-            n = static_cast<uint16_t>(n + (used ? 1u : 0u));
-        }
-
+        slots_.for_each([&n](const ActivePeer&) noexcept { ++n; });
         return n;
     }
 
@@ -838,8 +845,7 @@ private:
 
     using PeerTable = StableTable<PeerEntry, RTPS_KNOWN_PEERS_BLOCK, RTPS_MAX_KNOWN_PEERS>;
     PeerTable peers_;
-    DiscoveredParticipant slots_[RTPS_MAX_PEERS] = {};
-    bool slot_used_[RTPS_MAX_PEERS] = {};
+    StableTable<ActivePeer, RTPS_ACTIVE_PEERS_BLOCK, RTPS_MAX_PEERS> slots_;
     /// The announcement on_data() is processing, while on_new_peer runs.
     const DiscoveredParticipant* announcement_ = nullptr;
     const LocalSubnets* subnets_ = &kNoSubnets;

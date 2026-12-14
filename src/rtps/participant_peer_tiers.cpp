@@ -123,6 +123,11 @@ uint32_t stall_backoff_ms(uint8_t stalls) noexcept {
 
 }  // namespace
 
+bool RTPSParticipant::make_room_for_active_peer() noexcept {
+    return spdp_reader_.make_room_for_peer() && sedp_writer_.make_room_for_peer()
+           && sedp_reader_.make_room_for_peer();
+}
+
 bool RTPSParticipant::admit_peer(PeerEntry& peer, uint32_t now_ms) noexcept {
     if (peer.active()) {
         return true;
@@ -140,8 +145,11 @@ bool RTPSParticipant::admit_peer(PeerEntry& peer, uint32_t now_ms) noexcept {
     // A peer turned away waits its turn with the owed peers rather than for
     // its own next announcement: stalled peers taking turns in the slots
     // free one for a tick at most, which its announcements could miss every
-    // time (TC-PART-8.5.3-026).
-    if (spdp_reader_.active_count() >= RTPS_MAX_PEERS && !park_idle_peer(now_ms)) {
+    // time (TC-PART-8.5.3-026). Room is checked again after parking: the
+    // parked peer frees only the proxies it held, and one that announced no
+    // SEDP endpoints held none.
+    if (!make_room_for_active_peer()
+        && !(park_idle_peer(now_ms) && make_room_for_active_peer())) {
         peer.owed = true;
         return false;
     }

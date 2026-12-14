@@ -201,6 +201,15 @@
       "test_ids": ["TC-PART-8.5.3-030"]
     },
     {
+      "id": "REQ-PART-8.5.4.1-ACTIVE-PEER-ROOM",
+      "section": "8.5.4.1",
+      "page": 165,
+      "normativity": "implementation-behavior",
+      "statement": "An active peer is matched with every builtin SEDP endpoint it announced: the participant secures the peer's active slot and its SEDP proxies before it activates the peer, and a peer the heap has no room for waits owed until there is.",
+      "status": "implemented",
+      "test_ids": ["TC-PART-8.5.3-031"]
+    },
+    {
       "id": "REQ-PART-8.5.1-EVICTION-TOTAL",
       "section": "8.5.1",
       "page": 149,

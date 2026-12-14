@@ -415,6 +415,10 @@ public:
     /// proxy: below the cap, and below the floor or with an unpromised one free.
     bool may_add_writer() const noexcept { return pool_.may_bind(writers_); }
 
+    /// @brief Secures a proxy for the next matched_writer_add() of a new
+    /// writer, growing the pool if it must (ProxyPool::make_room()).
+    bool make_room_for_writer() noexcept { return pool_.make_room(writers_); }
+
 protected:
     /**
      * @brief Creates a reader that binds its WriterProxies from `pool`.
@@ -982,27 +986,28 @@ namespace detail {
 /// @brief The private pools of a BoundedStatefulReader, writer proxies,
 /// assembly slots and hold slots, as a base class so they are constructed
 /// before the StatefulReader base that points into them.
-template <MatchCount kMaxWriters>
+template <MatchCount kMaxWriters, MatchCount kBlock>
 struct BoundedReaderSlots {
     /// One partial sample per writer the reader matches (KEEP_LAST(1) per
     /// writer), and no more than a participant's user reader may hold.
     static constexpr uint16_t kAssemblySlots =
         kMaxWriters < RTPS_ASSEMBLY_SLOTS_PER_READER ? kMaxWriters : RTPS_ASSEMBLY_SLOTS_PER_READER;
 
-    ProxyPoolStorage<WriterProxy, kMaxWriters> proxies;
+    ProxyPoolStorage<WriterProxy, kBlock, kMaxWriters> proxies;
     FragmentAssemblyPoolStorage<kAssemblySlots> assembly;
     HeldChangePoolStorage<RTPS_BOUNDED_READER_HELD_CHANGES> held;
 
-    /// Promises the whole private pool to its one reader, whose floor is kMaxWriters.
-    BoundedReaderSlots() noexcept { (void)proxies.reserve(kMaxWriters); }
+    /// Promises the static block to its one reader, whose floor is kBlock.
+    BoundedReaderSlots() noexcept { (void)proxies.reserve(kBlock); }
 };
 }  // namespace detail
 
 /**
  * @brief A StatefulReader with a private pool of `kMaxWriters` WriterProxies.
  *
- * Its capacity is its own and always available: floor and cap are both
- * kMaxWriters, and it reassembles fragmented samples in a private pool of
+ * Its capacity is its own: no other endpoint takes from it. The floor is the
+ * static block and the cap is kMaxWriters; by default both are kMaxWriters and
+ * the pool never touches the heap. It reassembles fragmented samples in a private pool of
  * one slot per writer, up to RTPS_ASSEMBLY_SLOTS_PER_READER, as many as a
  * participant's user reader may hold. It holds changes behind a gap in a
  * private pool of RTPS_BOUNDED_READER_HELD_CHANGES slots. The SEDP builtin
@@ -1011,9 +1016,11 @@ struct BoundedReaderSlots {
  * only adds the pool, so readers of different capacities share all code.
  *
  * @tparam kMaxWriters Most writers matched at once, at least 1.
+ * @tparam kBlock      Proxies held statically; smaller than kMaxWriters, the
+ *   pool grows by this many, as ProxyPoolStorage does.
  */
-template <MatchCount kMaxWriters>
-class BoundedStatefulReader final : private detail::BoundedReaderSlots<kMaxWriters>,
+template <MatchCount kMaxWriters, MatchCount kBlock = kMaxWriters>
+class BoundedStatefulReader final : private detail::BoundedReaderSlots<kMaxWriters, kBlock>,
                                     public StatefulReader {
     static_assert(kMaxWriters >= 1u, "a reader must be able to match a writer");
 
@@ -1027,8 +1034,9 @@ public:
     BoundedStatefulReader(const Guid& guid, ReliabilityKind reliability, ITransport& transport,
                           OnChangeAvailable on_change_avail = nullptr, void* user_data = nullptr,
                           uint32_t hb_response_ms = RTPS_HEARTBEAT_RESPONSE_DELAY_MS) noexcept
-        : StatefulReader(guid, reliability, transport, this->proxies, kMaxWriters, kMaxWriters,
-                         this->assembly, detail::BoundedReaderSlots<kMaxWriters>::kAssemblySlots,
+        : StatefulReader(guid, reliability, transport, this->proxies, kBlock, kMaxWriters,
+                         this->assembly,
+                         detail::BoundedReaderSlots<kMaxWriters, kBlock>::kAssemblySlots,
                          this->held, RTPS_BOUNDED_READER_HELD_CHANGES, on_change_avail, user_data,
                          hb_response_ms) {}
 };

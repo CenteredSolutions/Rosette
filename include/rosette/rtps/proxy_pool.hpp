@@ -93,11 +93,13 @@ namespace rosette::rtps {
 #endif
 
 /// Compiles proxy pools that grow past their static block. On by default when
-/// a build sets RTPS_READER_PROXY_POOL_BLOCK or RTPS_WRITER_PROXY_POOL_BLOCK;
+/// a build sets RTPS_READER_PROXY_POOL_BLOCK or RTPS_WRITER_PROXY_POOL_BLOCK,
+/// or an RTPS_ACTIVE_PEERS_BLOCK below RTPS_MAX_PEERS;
 /// off, every pool is one array and an index needs no block decode, which is
 /// what firmware's hot paths (a writer walking its readers) pay for.
 #ifndef RTPS_PROXY_POOLS_GROW
-#  if defined(RTPS_READER_PROXY_POOL_BLOCK) || defined(RTPS_WRITER_PROXY_POOL_BLOCK)
+#  if defined(RTPS_READER_PROXY_POOL_BLOCK) || defined(RTPS_WRITER_PROXY_POOL_BLOCK) \
+      || (RTPS_ACTIVE_PEERS_BLOCK < RTPS_MAX_PEERS)
 #    define RTPS_PROXY_POOLS_GROW 1
 #  else
 #    define RTPS_PROXY_POOLS_GROW 0
@@ -186,6 +188,24 @@ public:
      *   case, when the heap refuses a block.
      */
     bool may_bind(const ProxyList& list) const noexcept;
+
+    /**
+     * @brief Grows the pool if `list` needs it, so that the next bind() to `list` succeeds.
+     *
+     * For a caller that must know before it commits to a match; may_bind()
+     * answers without growing, and so cannot rule out a heap refusal.
+     *
+     * @param[in] list The endpoint's list.
+     * @return `true` when bind(list) would now succeed without the heap;
+     *   `false` at the list's cap or the pool's budget, or when the heap
+     *   refuses a block.
+     *
+     * Verification:
+     * - Correct means: after `true`, bind() on the same list, with no other
+     *   call between, returns a proxy; the list is unchanged.
+     * - Covered by: TC-PART-8.5.3-031.
+     */
+    bool make_room(const ProxyList& list) noexcept;
 
     /**
      * @brief Takes a free proxy and appends it to `list`.

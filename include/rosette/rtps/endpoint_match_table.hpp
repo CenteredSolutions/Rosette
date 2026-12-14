@@ -463,6 +463,12 @@ static_assert(RTPS_MAX_REMOTE_LOCATOR_LISTS >= 1
 #  define RTPS_MAX_MATCH_RECORDS \
       (RTPS_MAX_DISCOVERED_WRITERS * RTPS_MAX_DISCOVERED_READERS + RTPS_MAX_WAITING_MATCHES)
 #endif
+// Records held statically; the table takes more from the heap, a block of this
+// many at a time, up to RTPS_MAX_MATCH_RECORDS. Equal to it, the table never
+// touches the heap; smaller, it must be a power of two.
+#ifndef RTPS_MATCH_RECORDS_BLOCK
+#  define RTPS_MATCH_RECORDS_BLOCK RTPS_MAX_MATCH_RECORDS
+#endif
 static_assert(RTPS_MAX_WAITING_MATCHES < RTPS_MAX_MATCH_RECORDS,
               "RTPS_MAX_WAITING_MATCHES leaves no record for a pair that binds");
 
@@ -1434,9 +1440,9 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.5.1 (endpoint matching)
      */
     void renumber_waiting_tickets() noexcept;
-    /// Forgets the pair in record `i` and reports it through on_unmatch. The
-    /// last live record moves into slot `i`, so a scan that drops visits `i` again.
-    void drop_pair(uint32_t i) noexcept;
+    /// Forgets the pair in `record` and reports it through on_unmatch. The last
+    /// record moves into its place, so a scan that drops visits that index again.
+    void drop_pair(MatchRecord& record) noexcept;
 
     /// Reports every recorded pair involving `guid` as dissolved and forgets it.
     void dissolve(const Guid& guid, bool is_writer) noexcept;
@@ -1501,7 +1507,9 @@ private:
                                      RTPS_MAX_REMOTE_LOCATOR_LISTS>;
     Origins origins_;
     LocatorLists lists_;
-    MatchRecord    matches_[kMaxMatches]                        = {};
+    /// The recorded pairs, dense, so a scan costs the pairs that exist. Nothing
+    /// holds a record across a release.
+    MovingTable<MatchRecord, RTPS_MATCH_RECORDS_BLOCK, RTPS_MAX_MATCH_RECORDS> matches_;
 
     /// Ranks against no addresses until set_local_subnets() is called.
     static const LocalSubnets kNoSubnets;
@@ -1516,10 +1524,6 @@ private:
     GuidPrefix local_prefix_ = {};
     /// Next ticket to issue; below kRenumberTicketsAt after every report().
     uint16_t next_ticket_ = 0u;
-    /// Records [0, live_) of matches_ hold pairs and the rest are free, so a
-    /// scan costs the pairs that exist rather than the table's capacity, and
-    /// a new pair takes record live_.
-    uint32_t            live_ = 0u;
     /// Records marked waiting. Bounds the waiting limit, and lets every scan
     /// for a waiting record end at once in the common case of none.
     uint32_t            waiting_count_ = 0u;

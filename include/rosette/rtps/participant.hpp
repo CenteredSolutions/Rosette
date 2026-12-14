@@ -245,6 +245,13 @@ static_assert(
 static_assert(RTPS_MIN_MATCHES_PER_ENDPOINT <= RTPS_MAX_MATCHED_READERS
                   && RTPS_MIN_MATCHES_PER_ENDPOINT <= RTPS_MAX_MATCHED_WRITERS,
               "an endpoint's floor cannot exceed its cap");
+// The static records cover the static proxies and every waiting match, so a
+// participant within its static blocks never waits on the heap.
+static_assert(RTPS_MATCH_RECORDS_BLOCK >= RTPS_READER_PROXY_POOL_BLOCK
+                                              + RTPS_WRITER_PROXY_POOL_BLOCK
+                                              + RTPS_MAX_WAITING_MATCHES,
+              "RTPS_MATCH_RECORDS_BLOCK cannot hold a record for every static proxy and "
+              "RTPS_MAX_WAITING_MATCHES waiting matches");
 // Every bound match holds at least one proxy, and at most
 // RTPS_MAX_WAITING_MATCHES others wait, so this many records always leave
 // one for a match that binds (see Waiting matches in endpoint_match_table.hpp).
@@ -904,7 +911,8 @@ private:
      * pending one; SEDP traffic from a parked or pending peer calls it too
      * (on_announcer_traffic()), and serve_owed_peer() calls it for an owed
      * one. The active tier holds at most RTPS_MAX_PEERS peers, the capacity
-     * of the builtin SEDP endpoints' proxies. A peer turned away because no
+     * of the builtin SEDP endpoints' proxies, or as many as the heap gave
+     * room for where those tables grow. A peer turned away because no
      * active peer is idle is marked owed, so the tick retries it in its turn
      * with the other owed peers instead of leaving it to its own next
      * announcement.
@@ -930,6 +938,27 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.3.2 (SPDP), §8.5.4.1 (SEDP builtin endpoints)
      */
     bool admit_peer(PeerEntry& peer, uint32_t now_ms) noexcept;
+
+    /**
+     * @brief Secures everything one more active peer needs: its slot and its four SEDP proxies.
+     *
+     * The tables grow independently, so admit_peer() asks for all of them
+     * before it activates a peer: a heap that refuses one leaves the peer
+     * waiting its turn instead of active with part of its SEDP matches.
+     *
+     * @return `true` when activate_peer() will not need the heap; `false` at
+     *   RTPS_MAX_PEERS active peers or when the heap refuses a block. Blocks
+     *   grown on the way stay for the next peer.
+     *
+     * Verification:
+     * - Correct means: a peer is active only with a match in every builtin
+     *   SEDP endpoint it announced.
+     * - Covered by: TC-PART-8.5.3-031.
+     *
+     * References:
+     * - OMG DDSI-RTPS 2.5 §8.5.4.1 (SEDP builtin endpoints)
+     */
+    bool make_room_for_active_peer() noexcept;
 
     /// @brief Matches a peer's builtin SEDP endpoints, which replays this
     /// participant's announcements to it and requests all of its own.
