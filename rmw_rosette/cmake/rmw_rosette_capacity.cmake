@@ -54,8 +54,8 @@
 # |---------------------------|-----|------|----------------------------------------|
 # | contexts                  |   1 |    4 | the CLI opens one beside a daemon/node |
 # | nodes                     |   4 |    8 | a small composed container             |
-# | publishers, subscriptions |  16 |   32 | a test harness or bridge script        |
-# | services                  |   4 |    8 |                                        |
+# | publishers, subscriptions |  16 |   64 | a test harness or bridge script        |
+# | services                  |   4 |   16 | a driver or composed container's API   |
 # | clients                   |   4 |   16 | Jazzy `ros2 param` opens 6 at once     |
 # | remote participants       |  32 |  128 | one per ROS 2 process on the network   |
 # | matched endpoints (cap)   |  16 |  128 | /rosout hears every node               |
@@ -71,14 +71,14 @@
 # peers), and origins to participants + lists, which a one-octet index caps at
 # 254, so the host column keeps a list for all but two remote participants.
 #
-# The host column costs about 0.8 MB of bss and 1 MB of peak RSS in
+# The host column costs about 1.2 MB of bss and 1 MB of peak RSS in
 # `ros2 node list`, which then lists 60 of 60 peers where the MCU column
 # lists 28.
 if(ROSETTE_OS STREQUAL "posix")
   set(_rr_contexts_default 4)
   set(_rr_nodes_default 8)
-  set(_rr_topics_default 32)
-  set(_rr_services_default 8)
+  set(_rr_topics_default 64)
+  set(_rr_services_default 16)
   set(_rr_clients_default 16)
   set(_rr_participants_default 128)
   set(_rr_matched_default 128)

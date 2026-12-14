@@ -36,8 +36,8 @@ version may change the public API.
 ### Changed
 
 - POSIX host builds default to graph-sized limits: 128 remote participants, 128
-  matches per endpoint, 512 remote endpoints, 8 nodes, and 32 publishers and
-  subscriptions. Other firmware limits are unchanged.
+  matches per endpoint, 512 remote endpoints, 8 nodes, 64 publishers, 64
+  subscriptions, and 16 services. Other firmware limits are unchanged.
 
 ### Fixed
 
