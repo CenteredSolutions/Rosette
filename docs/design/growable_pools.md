@@ -247,14 +247,30 @@ images (the Pico SDK's `pico_malloc`, and rcl allocates through it), so the
 check is that a one-block table's code references no allocator, not that the
 image has none.
 
-Each table takes two settings. They map onto Fast DDS's allocation limits
+A table is described by two numbers. They map onto Fast DDS's allocation limits
 (`ResourceLimitedContainerConfig`: initial, maximum, increment), with the
 increment fixed to the initial size so every block decodes the same way:
 
-| Setting | Meaning |
-|---|---|
-| `RMW_ROSETTE_<TABLE>` | the static block; also the size of each grown block, so it must be a power of two when the budget exceeds it |
-| `RMW_ROSETTE_<TABLE>_BUDGET` | most entries the table may hold; for a fixed table, a whole number of blocks |
+| Number | RTPS macro | Meaning |
+|---|---|---|
+| block | `RTPS_<TABLE>_BLOCK` | the static block; also the size of each grown block, so it must be a power of two when the budget exceeds it |
+| budget | `RTPS_MAX_<TABLE>`, `RTPS_*_PROXY_POOL` | most entries the table may hold; for a fixed table, a whole number of blocks |
+
+`rmw_rosette` sets neither by hand. `RMW_ROSETTE_GROW_TABLES`, on for POSIX
+hosts and off elsewhere, picks the profile, the `RMW_ROSETTE_*` limits set the
+budgets, and `rmw_rosette_capacity.cmake` derives the blocks:
+
+| Table | Host block | Other block |
+|---|---|---|
+| known and active participants, locator lists | 32 | 4 |
+| origins | 64 | 8 |
+| remote endpoints, per direction | 64 | 16 |
+| proxy pools | the power of two that holds every endpoint's floor | the same |
+| match records | the power of two that holds both static proxy blocks and the waiting matches | the same |
+
+A budget within one block is a static table of exactly that size. A larger one
+rounds up to whole blocks, so a build gets at least the limit it asked for, and
+a block doubles until 256 of them reach the budget.
 
 A fixed table allocates from any free slot of an allocated block, so a
 partial last block would hand out slots past the budget. A moving table
@@ -262,8 +278,7 @@ counts its entries and stops at the budget, so its last block may be partly
 used: `rmw_rosette`'s computed firmware budgets, 74 remote writers and 75
 remote readers on a W5100S-EVB-Pico, are multiples of no power of two above
 2. Firmware sets the budget equal to the static size, which may then be any
-count. The capacity table in
-`rmw_rosette_capacity.cmake` gains a budget column.
+count.
 
 ## Which tables
 
@@ -341,7 +356,8 @@ firmware choice.
 
 The tables are the same code everywhere; only the block sizes differ. The
 whole choice is one question, whether the graph's size is known when the
-image is built, so a build picks a profile rather than tuning each table:
+image is built, so a build sets `RMW_ROSETTE_GROW_TABLES` rather than tuning each
+table:
 
 | Profile | Blocks | Reason |
 |---|---|---|
@@ -378,6 +394,19 @@ The decode nearly doubles a proxy lookup, yet a write costs at most 5% more,
 because building and sending the messages dominates it. A larger budget
 costs an idle growing context almost nothing: 385 KB static at 320
 participants against 383 KB at 128.
+
+In a whole process the gain is reach rather than memory. An `rclpy` node in the
+Humble image, on a network of 300 Fast DDS participants that ignore each other,
+with the default limits of each setting:
+
+| Build | Nodes listed after 10 s | Peak RSS | CPU, 10 s run |
+|---|---:|---:|---:|
+| `RMW_ROSETTE_GROW_TABLES=ON` | 300 of 300 | 44.5 MB | 0.7 s |
+| `RMW_ROSETTE_GROW_TABLES=OFF` | 128 of 300 | 45.1 MB | 0.6 s |
+| `rmw_fastrtps_cpp` | 300 of 300 | 70.2 MB | 5.3 s |
+
+Alone on the network both settings peak at 43.5 MB, since Python accounts for
+nearly all of it.
 
 ## Not in this design
 

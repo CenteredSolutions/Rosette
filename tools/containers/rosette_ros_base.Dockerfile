@@ -24,8 +24,8 @@
 #   docker run --rm -it --net=host -e ROSETTE_INTERFACE=eth0 \
 #       rosette:jazzy-ros-base ros2 topic list
 #
-# The rmw_rosette pools are fixed at build time; ROSETTE_CMAKE_ARGS overrides
-# the limits in rmw_rosette/cmake/rmw_rosette_capacity.cmake for a larger graph.
+# The rmw_rosette limits are fixed at build time; ROSETTE_CMAKE_ARGS overrides
+# those in rmw_rosette/cmake/rmw_rosette_capacity.cmake for a larger graph.
 ARG ROS_DISTRO=jazzy
 
 FROM ros:${ROS_DISTRO}-ros-base AS build

@@ -55,6 +55,10 @@ version may change the public API.
   up to `RTPS_MAX_MATCH_RECORDS`. Each block defaults to its whole budget. When
   the heap refuses a block, an idle peer is parked to make room, or the new peer
   waits, as when the budget is reached.
+- `RMW_ROSETTE_GROW_TABLES` chooses whether `rmw_rosette`'s discovery tables grow
+  from the heap or hold their limits statically, and derives every block size.
+  It is on for POSIX hosts and off for firmware, which keeps fixed tables. Turn
+  it on for a library built before its graph is known.
 - `ghcr.io/centeredsolutions/rosette:<distro>-ros-base` images for Humble and
   Jazzy on amd64 and arm64: stock `ros:<distro>-ros-base` with `rmw_rosette` as
   the default RMW, built from `tools/containers/rosette_ros_base.Dockerfile` and
@@ -70,9 +74,10 @@ version may change the public API.
 
 ### Changed
 
-- POSIX host builds default to graph-sized limits: 128 remote participants, 128
-  matches per endpoint, 512 remote endpoints, 8 nodes, 64 publishers, 64
-  subscriptions, and 16 services. Other firmware limits are unchanged.
+- POSIX host builds default to graph-sized limits: 320 remote participants, 320
+  matches per endpoint, 3072 remote endpoints, 8 nodes, 64 publishers, 64
+  subscriptions, and 16 services. With `RMW_ROSETTE_GROW_TABLES=OFF` the first
+  three are 128, 128 and 512. Other firmware limits are unchanged.
 
 ### Fixed
 
