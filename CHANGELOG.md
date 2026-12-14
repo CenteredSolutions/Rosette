@@ -56,6 +56,10 @@ version may change the public API.
   announce a unicast locator of their own. Stock Fast DDS does this for every
   participant's `ros_discovery_info` reader, so each Fast DDS peer needs one.
   It defaults to one per remote participant.
+- A build can track more than 254 remote participants: set
+  `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, up to 32767. Table handles and
+  per-endpoint match counts take two octets in a table of 255 entries or more
+  and one below that, so firmware keeps its size.
 
 ### Changed
 

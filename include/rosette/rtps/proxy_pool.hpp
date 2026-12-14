@@ -70,7 +70,11 @@
 
 #pragma once
 
+#include "table_index.hpp"
+#include "types.hpp"
+
 #include <stdint.h>
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <new>
@@ -106,6 +110,16 @@ using ProxyIndex = uint16_t;
 /// The end of a list, and the link of no proxy.
 constexpr ProxyIndex kNoProxy = 0xFFFFu;
 
+/// A number of one endpoint's matches: one octet, or two where an endpoint may
+/// match 255 or more. A cap is RTPS_MAX_MATCHED_READERS or
+/// RTPS_MAX_MATCHED_WRITERS, or RTPS_MAX_PEERS for an endpoint that matches
+/// every active participant (SEDP, ros_discovery_info).
+using MatchCount = TableIndex<std::max<size_t>(
+    {RTPS_MAX_PEERS, RTPS_MAX_MATCHED_READERS, RTPS_MAX_MATCHED_WRITERS})>;
+static_assert(RTPS_MAX_PEERS <= kMaxTableBudget && RTPS_MAX_MATCHED_READERS <= kMaxTableBudget
+                  && RTPS_MAX_MATCHED_WRITERS <= kMaxTableBudget,
+              "an endpoint's matches must fit a 16-bit count");
+
 /**
  * @brief One endpoint's bound proxies: the head of its list and its admission bounds.
  *
@@ -115,9 +129,9 @@ constexpr ProxyIndex kNoProxy = 0xFFFFu;
  */
 struct ProxyList {
     ProxyIndex head = kNoProxy;  ///< First bound proxy, in bind order.
-    uint8_t count = 0u;          ///< Proxies bound.
-    uint8_t floor = 0u;          ///< Matches always granted.
-    uint8_t cap = 0u;            ///< Most matches at once.
+    MatchCount count = 0u;       ///< Proxies bound.
+    MatchCount floor = 0u;       ///< Matches always granted.
+    MatchCount cap = 0u;         ///< Most matches at once.
 };
 
 /**
