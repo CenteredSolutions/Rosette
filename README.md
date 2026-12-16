@@ -91,7 +91,7 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | Board | MCU | Ethernet | Bus | IPv6 | Verified on hardware |
 | --- | --- | --- | --- | :---: | --- |
 | `w5100s-evb-pico` | RP2040 | W5100S | SPI | | – |
-| `w5100s-evb-pico2` | RP2350 | W5100S | SPI | | `rclc_chatter`, `rtps_chatter` |
+| `w5100s-evb-pico2` | RP2350 | W5100S | SPI | | `rclc_chatter`, `rtps_chatter`, `led_files` |
 | `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `wiznet_udp_echo`, `rclc_chatter`, `led_files` |
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |

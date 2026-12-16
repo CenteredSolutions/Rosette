@@ -14,7 +14,7 @@ build the example's target. Board firmware lands at
 | [`rclc_chatter`](rclc_chatter/main.cpp) | A stock `rclc` node on `rmw_rosette`: publishes `/rosette/chatter` every second, prints `/rosette/command`, reports the rcl heap. The template for your own firmware. | a WIZnet board, the C client stack for the board's CPU | W5100S-EVB-Pico2, W6100-EVB-Pico |
 | [`rtps_chatter`](rtps_chatter/main.cpp) | The same topics on the RTPS core directly, with no `rcl`: participant, writer, reader, and hand-written CDR. The smallest ROS-visible image. | a WIZnet board | W5100S-EVB-Pico2 |
 | [`storage_demo`](storage_demo/main.cpp) | The LittleFS volume, a `DeviceConfig` record, and the `FileStore` blob API. | host (`ROSETTE_BOARD=posix`) | host |
-| [`led_files`](led_files/main.cpp) | Stock `rclc` services on either ROS 2 backend: an LED and a `FileStore`, over its own `rosette_msgs` package. On the agent backend, `AgentSessionGate` locates, pings, and follows the `micro_ros_agent`. | a WIZnet board; `ROSETTE_ENABLE_MICRO_ROS=ON` and an agent, or the C client stack for `rmw_rosette` | W6100-EVB-Pico |
+| [`led_files`](led_files/main.cpp) | Stock `rclc` services on either ROS 2 backend: an LED and a `FileStore`, over its own `rosette_msgs` package. On the agent backend, `AgentSessionGate` locates, pings, and follows the `micro_ros_agent`. | a WIZnet board; `ROSETTE_ENABLE_MICRO_ROS=ON` and an agent, or the C client stack for `rmw_rosette` | W5100S-EVB-Pico2, W6100-EVB-Pico |
 
 The agent backend and `led_files` are described in
 [docs/micro_ros_agent_client.md](../docs/micro_ros_agent_client.md). Network
