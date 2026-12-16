@@ -34,6 +34,9 @@ python3 "$here/check_function_length.py" || status=1
 echo "== port boundaries"
 python3 "$here/check_port_boundaries.py" || status=1
 
+echo "== build settings documented"
+python3 "$here/check_settings_documented.py" || status=1
+
 echo "== license headers (REUSE)"
 if ! reuse lint --quiet; then
     reuse lint --lines

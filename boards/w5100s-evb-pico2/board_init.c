@@ -35,9 +35,9 @@ void board_init(void)
     gpio_set_dir(ROSETTE_PIN_SPI_CS, GPIO_OUT);
     gpio_put(ROSETTE_PIN_SPI_CS, 1);
 
-    gpio_init(ROSETTE_PIN_W5100S_RST);
-    gpio_set_dir(ROSETTE_PIN_W5100S_RST, GPIO_OUT);
-    gpio_put(ROSETTE_PIN_W5100S_RST, 1);
+    gpio_init(ROSETTE_PIN_WIZNET_RST);
+    gpio_set_dir(ROSETTE_PIN_WIZNET_RST, GPIO_OUT);
+    gpio_put(ROSETTE_PIN_WIZNET_RST, 1);
 
     // Active-low INT; the network bring-up attaches its interrupt
     // (WiznetSocketProvider::attach_interrupt()) once the chip answers.
@@ -50,9 +50,9 @@ void board_init(void)
     gpio_put(ROSETTE_PIN_LED, 0);
 
     // W5100S hardware reset: hold RST low, then wait for the PLL to lock.
-    gpio_put(ROSETTE_PIN_W5100S_RST, 0);
+    gpio_put(ROSETTE_PIN_WIZNET_RST, 0);
     sleep_ms(ROSETTE_W5100S_RST_HOLD_MS);
-    gpio_put(ROSETTE_PIN_W5100S_RST, 1);
+    gpio_put(ROSETTE_PIN_WIZNET_RST, 1);
     sleep_ms(ROSETTE_W5100S_RST_WAIT_MS);
 }
 
