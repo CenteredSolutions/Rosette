@@ -130,10 +130,11 @@ routes UDP6 traffic. The driver adds:
   enabled through `SIMR` / `Sn_IMR` asserts INT; on the W6100-EVB-Pico the
   echo round trip matches the chip's own ping time, well below the firmware's
   1 s idle wait.
-* **Multicast from a unicast socket** — the W6x00 has no `SEND_MAC`; whether the
-  chip addresses an IPv4 multicast destination correctly on its own is not yet
-  checked on hardware (RTPS SPDP depends on it). IPv6 multicast sockets are not
-  supported.
+* **Multicast from a unicast socket** — the W6x00 has no `SEND_MAC`, and the
+  chip addresses an IPv4 multicast destination correctly on its own: on the
+  W6100-EVB-Pico, `rclc_chatter`'s SPDP announcements reach a stock Cyclone DDS
+  peer, which discovers the board and exchanges topics with it. The W6300 is
+  not run. IPv6 multicast sockets are not supported.
 * **W6300** — not run on hardware (no EVB on hand). `tests/host/wiznet_header_test.cpp`
   pins its frame encoding and the register-file tests cover its socket paths.
 

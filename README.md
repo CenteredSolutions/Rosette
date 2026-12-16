@@ -1,20 +1,15 @@
 # Rosette
 
-Rosette puts microcontrollers on a ROS 2 network as first-class DDS
-participants, with no agent and no bridge. It provides:
+**Your microcontroller, on the ROS 2 graph, as a real node.**
 
-- **`rosette::rtps`**: a DDSI-RTPS 2.5 stack (discovery, reliability,
-  fragmentation) that allocates nothing at runtime.
-- **`rmw_rosette`**: a ROS 2 middleware implementation over it.
-
-Applications are ordinary ROS 2 programs. A firmware is a stock `rclc`
-program linked with `rmw_rosette`; on a host, `rclcpp`, `rclpy` and C (`rcl`,
-`rclc`) programs run on it with `RMW_IMPLEMENTATION=rmw_rosette`. Stock tools on
-the rest of the network (`ros2 topic echo`, `ros2 node list`, Fast DDS nodes) see the board
-as just another node.
+Rosette runs ROS 2 on microcontrollers. Write the firmware in stock `rclc`,
+flash it to an RP2040 or RP2350 board with a WIZnet Ethernet chip, and plug it
+in. `ros2 topic echo`, `ros2 node list`, and every node on stock ROS 2
+middleware ([compatibility](#compatibility)) see it as one more node. The board speaks DDSI-RTPS itself, so nothing else has
+to run on the network for it to join.
 
 ```c
-// examples/rclc_chatter — the whole ROS side of a firmware is stock rclc
+// examples/rclc_chatter: the whole ROS side of a firmware is stock rclc
 net::bring_up_board_network("rosette-rclc");                  // DHCP / link-local
 rclc_support_init(&support, 0, nullptr, &allocator);          // rmw_rosette underneath
 rclc_node_init_default(&node, "rclc_chatter", "rosette", &support);
@@ -30,76 +25,49 @@ $ ros2 node list
 /rosette/rclc_chatter
 ```
 
-## Features
+## Why Rosette
 
-**ROS 2 on the board, no agent**
-- Stock `rcl` / `rclc` and generated message type supports, linked statically;
-  `rmw_rosette` is the middleware.
-- Publishers and subscriptions, services and clients, timers, and parameter
-  services. Stock `ros2 node list` / `ros2 node info` show board nodes
-  (`ros_discovery_info`); on the board, topic counts and the graph guard
-  condition follow discovery.
-- QoS: reliable and best-effort, volatile and transient-local, keep-last
-  depths, with reliable delivery repaired by HEARTBEAT / ACKNACK.
-- Any `.msg` / `.srv` package: `rmw_rosette` serializes through the generated
-  CDR callbacks, byte for byte as Fast DDS does.
+**A real DDS participant.** `rmw_rosette` is a ROS 2 middleware built on
+`rosette::rtps`, a DDSI-RTPS 2.5 stack with SPDP/SEDP discovery, reliable
+delivery, and fragmentation for messages up to 64 KB. The board talks to every
+peer directly.
 
-**DDSI-RTPS 2.5 stack**
-- SPDP / SEDP discovery, stateful reliable writers and readers, DATA_FRAG
-  fragmentation and reassembly for messages up to 64 KB over 1472-octet
-  datagrams.
-- Fixed memory: every table and pool is sized at build time from a few
-  application limits, and nothing is allocated per message.
-- Conformance tests keyed to spec sections (`TC-<AREA>-<section>-<seq>`).
+**Stock ROS 2, no dialect.** There is no Rosette client API to learn. Firmware
+uses `rcl` and `rclc`; on a host, `rclcpp`, `rclpy`, and `rclc` programs run on
+Rosette with `RMW_IMPLEMENTATION=rmw_rosette`. Publishers, subscriptions,
+services, timers, parameters, and any `.msg` / `.srv` package work as they do
+on any other middleware.
 
-**Networking**
-- WIZnet W5100S, W6100, and W6300 hardware UDP sockets over SPI, with the
-  chip's INT pin waking the firmware when a datagram arrives.
-- IPv4: DHCP with RFC 3927 link-local fallback, duplicate-address reaction,
-  lease renewal, and re-acquisition when the cable returns.
-- IPv6 on the W6100 / W6300: link-local and SLAAC global addresses with
-  duplicate address detection, and UDP6 sockets.
+**Memory you can read in the linker map.** Every table and pool is sized at
+build time from a few application limits, and nothing is allocated per message.
+`rclc_chatter` takes about 100 KB of static RAM and 285 KB of flash
+([where it goes](docs/mcu_memory_model.md#where-the-ram-goes)).
 
-**Boards and tools**
-- RP2040 and RP2350 boards, bare metal; POSIX hosts.
-- A LittleFS volume and file store for on-board configuration.
-- `tools/pico_uf2_flash.py`: flash over USB (or trigger BOOTSEL over the
-  network) and follow the console.
+**Networking in silicon.** WIZnet W5100S, W6100, and W6300 chips run UDP in
+hardware over SPI and wake the firmware on their INT pin. Rosette brings the
+address up for you: DHCP with link-local fallback, lease renewal, recovery
+when the cable returns, and IPv6 link-local and SLAAC on the W6100 and W6300.
 
-## Status
+**Checked against the real thing.** Interop is tested against stock ROS 2
+middleware, not against Rosette itself, and the protocol stack has
+conformance tests named for the spec section they check
+(`TC-<AREA>-<section>-<seq>`).
 
-| Proven | How |
-| --- | --- |
-| Topics and services both ways with stock `rmw_fastrtps_cpp` (ROS 2 Humble), default QoS, parameter services | `tests/ros2/run_rmw_interop_loopback.sh` |
-| Messages up to 64 KB through a link that drops datagrams over 1472 octets | `tests/ros2/run_rmw_frag_loopback.sh` |
-| Stock `ros2 node list` / `node info` show Rosette nodes | `ros_discovery_info`, same harness |
-| A stock `rclc` node on an RP2350 + W5100S board, no RTOS, talking to unconfigured Fast DDS; rcl heap steady at ~4 KB | `examples/rclc_chatter` on the W5100S-EVB-Pico2 |
-| Dual-stack networking on an RP2040 + W6100 board: DHCP, IPv6 link-local and SLAAC global, ping and UDP echo over each | `examples/wiznet_udp_echo` on the W6100-EVB-Pico |
-| DDSI-RTPS protocol statements, by spec section | `tests/spec` (`TC-<AREA>-<section>-<seq>`) |
+## Two ways onto the graph
 
-### Known limitations
+The same `rclc` application builds against either ROS 2 backend; pick one per
+project. Only session setup differs.
 
-- **Graph queries and QoS events.** On a host, topic, service, and node
-  listings such as `ros2 topic list` and `ros2 node list` work on a Rosette
-  node. The `*_by_node` queries, enclave listings, and `*_info_by_topic` return
-  `RMW_RET_UNSUPPORTED`, as every name listing does in firmware, and QoS events
-  are not offered. Stock tools on other nodes see Rosette nodes normally.
-- **Sample size.** A sample is at most `RMW_ROSETTE_MAX_SAMPLE_SIZE` bytes:
-  1 MiB on a host, where samples above 65,532 bytes are stored on the heap, and
-  4,096 in the firmware profile by default, with no heap use. A larger sample
-  is refused on publish and dropped on receipt.
-- **Reported QoS.** Actual QoS is reported as requested (system defaults are
-  not resolved, and depth is capped by the history pool), and
-  `ignore_local_publications` is not applied.
-- **Network stacks.** Boards use WIZnet hardware sockets, and hosts use BSD
-  sockets. The FreeRTOS+TCP port compiles but no board links it, and there is
-  no lwIP port ([PORTING.md](PORTING.md#port-status)).
+| | `rmw_rosette` | micro-ROS agent |
+| --- | --- | --- |
+| On the wire | DDSI-RTPS, directly to every peer | XRCE-DDS to a `micro_ros_agent`, which joins the graph for the board |
+| Extra process on the network | none | `micro_ros_agent` |
+| Choose it for | no infrastructure to run or keep up | a smaller image on the board |
 
-Each limitation is tracked against the upstream ROS 2 conformance suites in
-`rmw_rosette/test/conformance_known_failures_<distro>.txt`, and described in
-[`rmw_rosette/README.md`](rmw_rosette/README.md#known-gaps).
+[docs/micro_ros_agent_client.md](docs/micro_ros_agent_client.md) covers the
+agent backend: finding the agent, pinging it, and reconnecting.
 
-## Architecture in one picture
+## How it fits together
 
 ```
  rclc firmware / rclpy
@@ -112,28 +80,62 @@ Each limitation is tracked against the upstream ROS 2 conformance suites in
  boards/<name>        pins, chip, Pico SDK board
 ```
 
-Every table and pool is sized at build time from a few limits
-(`RMW_ROSETTE_MAX_PUBLISHERS`, ...). See [docs/architecture.md](docs/architecture.md)
-and [docs/mcu_memory_model.md](docs/mcu_memory_model.md).
+[docs/architecture.md](docs/architecture.md) follows a sample through every
+layer, and [PORTING.md](PORTING.md) shows how to add a chip, OS, or network
+stack. A LittleFS volume and file store hold on-board configuration.
 
 ## Boards
 
 Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 
-| Board | MCU | Network | OS | `rclc_chatter` | `rtps_chatter` |
-| --- | --- | --- | --- | --- | --- |
-| `posix` | host | BSD sockets | POSIX | host: `RMW_IMPLEMENTATION=rmw_rosette` | – |
-| `w5100s-evb-pico2` | RP2350 | W5100S hardware UDP | none | ✔ runs | ✔ runs |
-| `w6100-evb-pico` | RP2040 | W6100 hardware UDP, IPv4 + IPv6, SPI | none | builds (RP2040 C client stack); not run on hardware | builds; `wiznet_udp_echo` runs (IPv4, IPv6 link-local and SLAAC global) |
-| `w6100-evb-pico2` | RP2350 | W6100 hardware UDP, IPv4 + IPv6, SPI | none | builds; not run on hardware | builds; not run on hardware |
-| `w6300-evb-pico2` | RP2350 | W6300 hardware UDP, single-lane QSPI | none | builds; not run on hardware | builds; not run on hardware |
-| `w5100s-evb-pico` | RP2040 | W5100S hardware UDP | none | builds (RP2040 C client stack); not run on hardware | builds |
+| Board | MCU | Ethernet | Bus | IPv6 | Verified on hardware |
+| --- | --- | --- | --- | :---: | --- |
+| `w5100s-evb-pico` | RP2040 | W5100S | SPI | | – |
+| `w5100s-evb-pico2` | RP2350 | W5100S | SPI | | `rclc_chatter`, `rtps_chatter`, `led_files` |
+| `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `wiznet_udp_echo`, `rclc_chatter`, `led_files` |
+| `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
+| `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 
-`posix` is the default board on macOS; `w5100s-evb-pico2` elsewhere. "Runs"
-means verified on the board against stock ROS 2; "builds" means the image
-links and has not been run. The W6100 and W6300 have no `SEND_MAC` command, so
-whether they address RTPS discovery multicast correctly is checked only when a
-ROS example first runs on one.
+Every board builds every firmware example and runs bare metal. "Verified on
+hardware" names the examples run on the board against stock ROS 2, or for
+`wiznet_udp_echo` against a Linux host; an image not listed links and has not
+been run. The W6300 has no `SEND_MAC` command, so whether it addresses RTPS
+discovery multicast correctly is checked when a ROS example first runs on one;
+the W6100 does, as `rclc_chatter` shows. On a host, `ROSETTE_BOARD=posix` builds `rmw_rosette` over
+BSD sockets for `RMW_IMPLEMENTATION=rmw_rosette`; it is the default board on
+macOS, and `w5100s-evb-pico2` is the default elsewhere. The
+[examples](examples/README.md) list what each one shows, per board.
+
+## Compatibility
+
+`rmw_rosette` interoperates with these stock ROS 2 middlewares, with no
+configuration on either side.
+
+| Middleware | Topics | Services | Large messages | Graph |
+| --- | :---: | :---: | :---: | :---: |
+| `rmw_fastrtps_cpp` (Fast DDS) | ✔ | ✔ | ✔ | ✔ |
+| `rmw_cyclonedds_cpp` (Cyclone DDS) | ✔ | ✔ | ✔ | ✔ |
+
+- **Topics**: publish and subscribe both ways, default and reliable QoS
+  ([`run_rmw_interop_loopback.sh`](tests/ros2/run_rmw_interop_loopback.sh),
+  [`run_rmw_reliable_burst_loopback.sh`](tests/ros2/run_rmw_reliable_burst_loopback.sh)).
+- **Services**: calls both ways, parameter services included. Each vendor
+  correlates requests differently, and `rmw_rosette` answers each peer in its
+  own format.
+- **Large messages**: Rosette sends samples up to 64 KB over a link that drops
+  datagrams above 1472 octets
+  ([`run_rmw_frag_loopback.sh`](tests/ros2/run_rmw_frag_loopback.sh)). A stock
+  peer sends a large sample as one IP-fragmented datagram, so the reverse
+  direction needs the peer's message size capped
+  ([datagram size](docs/network_configuration.md#datagram-size)).
+- **Graph**: each side lists the other's nodes and endpoints, and graph waits
+  wake on discovery
+  ([`run_rmw_graph_loopback.sh`](tests/ros2/run_rmw_graph_loopback.sh)).
+
+The sessions run on ROS 2 Humble, and CI runs the upstream ROS 2
+`test_communication` suite across all three middlewares on Humble and Jazzy.
+[tests/ros2/README.md](tests/ros2/README.md) runs any session against a peer of
+your choice with `ROSETTE_PEER_RMW`.
 
 ## Quick start
 
@@ -179,21 +181,36 @@ tools/pico_uf2_flash.py build-hw/w6100-pico/examples/wiznet_udp_echo/wiznet_udp_
 ROS 2 and the toolchain, building the C client stack for each CPU, and
 starting your own firmware project.
 
-## Repository map
+## Status
 
-| Path | Contents |
+| Proven | How |
 | --- | --- |
-| `include/rosette/rtps`, `src/rtps` | DDSI-RTPS protocol stack |
-| `rmw_rosette/` | ROS 2 `rmw` implementation (colcon package) |
-| `include/rosette/net`, `src/net` | socket contract, WIZnet driver, address providers |
-| `include/rosette/platform` | the platform contract (OS × chip) |
-| `ports/` | ports: `ports/os/<name>`, `ports/chip/<name>` (`stub` in each is the template for a new one), `ports/net/<name>` |
-| `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
-| `boards/` | board definitions, and `boards/common/` compositions they share |
-| `cmake/` | board selection, port lookup, RTPS and firmware build modules, dependency fetchers |
-| `examples/` | firmware and host examples, current and planned: [examples/README.md](examples/README.md) |
-| `tests/` | `spec` (conformance), `loopback`, `host`, `platform`, `ros2` (interop) |
-| `tools/` | `pico_uf2_flash.py` (flash a board, follow its console), `wiznet_udp_echo_probe.py` (ping and echo every board address) |
+| Interop with stock ROS 2 middleware: topics, services, large messages, graph | [Compatibility](#compatibility) |
+| A stock `rclc` node on an RP2350 + W5100S board, no RTOS, talking to unconfigured Fast DDS; rcl heap steady at ~4 KB | `examples/rclc_chatter` on the W5100S-EVB-Pico2 |
+| Dual-stack networking on an RP2040 + W6100 board: DHCP, IPv6 link-local and SLAAC global, ping and UDP echo over each | `examples/wiznet_udp_echo` on the W6100-EVB-Pico |
+| DDSI-RTPS protocol statements, by spec section | `tests/spec` (`TC-<AREA>-<section>-<seq>`) |
+
+### Known limitations
+
+- **Graph queries and QoS events.** On a host, topic, service, and node
+  listings such as `ros2 topic list` and `ros2 node list` work on a Rosette
+  node. The `*_by_node` queries, enclave listings, and `*_info_by_topic` return
+  `RMW_RET_UNSUPPORTED`, as every name listing does in firmware, and QoS events
+  are not offered. Stock tools on other nodes see Rosette nodes normally.
+- **Sample size.** A sample is at most `RMW_ROSETTE_MAX_SAMPLE_SIZE` bytes:
+  1 MiB on a host, where samples above 65,532 bytes are stored on the heap, and
+  4,096 in the firmware profile by default, with no heap use. A larger sample
+  is refused on publish and dropped on receipt.
+- **Reported QoS.** Actual QoS is reported as requested (system defaults are
+  not resolved, and depth is capped by the history pool), and
+  `ignore_local_publications` is not applied.
+- **Network stacks.** Boards use WIZnet hardware sockets, and hosts use BSD
+  sockets. The FreeRTOS+TCP port compiles but no board links it, and there is
+  no lwIP port ([PORTING.md](PORTING.md#port-status)).
+
+Each limitation is tracked against the upstream ROS 2 conformance suites in
+`rmw_rosette/test/conformance_known_failures_<distro>.txt`, and described in
+[`rmw_rosette/README.md`](rmw_rosette/README.md#known-gaps).
 
 ## Documentation
 
@@ -213,6 +230,25 @@ starting your own firmware project.
 | [docs/design/shared_proxy_pools.md](docs/design/shared_proxy_pools.md) | per-match state from shared pools: floors, caps, waiting matches |
 | [PORTING.md](PORTING.md) | the chip, OS and network contracts, the boundary rules, and adding a port |
 | [docs/micro_ros_agent_client.md](docs/micro_ros_agent_client.md) | the agent-based micro-ROS examples |
+
+<details>
+<summary>Repository map</summary>
+
+| Path | Contents |
+| --- | --- |
+| `include/rosette/rtps`, `src/rtps` | DDSI-RTPS protocol stack |
+| `rmw_rosette/` | ROS 2 `rmw` implementation (colcon package) |
+| `include/rosette/net`, `src/net` | socket contract, WIZnet driver, address providers |
+| `include/rosette/platform` | the platform contract (OS × chip) |
+| `ports/` | ports: `ports/os/<name>`, `ports/chip/<name>` (`stub` in each is the template for a new one), `ports/net/<name>` |
+| `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
+| `boards/` | board definitions, and `boards/common/` compositions they share |
+| `cmake/` | board selection, port lookup, RTPS and firmware build modules, dependency fetchers |
+| `examples/` | firmware and host examples, current and planned: [examples/README.md](examples/README.md) |
+| `tests/` | `spec` (conformance), `loopback`, `host`, `platform`, `ros2` (interop) |
+| `tools/` | `pico_uf2_flash.py` (flash a board, follow its console), `wiznet_udp_echo_probe.py` (ping and echo every board address) |
+
+</details>
 
 ## License
 
