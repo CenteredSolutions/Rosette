@@ -88,21 +88,23 @@ stack. A LittleFS volume and file store hold on-board configuration.
 
 Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 
-| Board | MCU | Network | Status |
-| --- | --- | --- | --- |
-| `w5100s-evb-pico2` | RP2350 | W5100S | ✔ runs `rclc_chatter` and `rtps_chatter` against stock ROS 2 |
-| `w6100-evb-pico` | RP2040 | W6100, IPv4 + IPv6 | ✔ runs `wiznet_udp_echo` (IPv4, IPv6 link-local and SLAAC); ROS examples build |
-| `w6100-evb-pico2` | RP2350 | W6100, IPv4 + IPv6 | builds |
-| `w6300-evb-pico2` | RP2350 | W6300, single-lane QSPI | builds |
-| `w5100s-evb-pico` | RP2040 | W5100S | builds |
-| `posix` | host | BSD sockets | ✔ `RMW_IMPLEMENTATION=rmw_rosette` |
+| Board | MCU | Ethernet | Bus | IPv6 | Verified on hardware |
+| --- | --- | --- | --- | :---: | --- |
+| `w5100s-evb-pico` | RP2040 | W5100S | SPI | | – |
+| `w5100s-evb-pico2` | RP2350 | W5100S | SPI | | `rclc_chatter`, `rtps_chatter` |
+| `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `wiznet_udp_echo`, `led_files` (agent) |
+| `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
+| `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 
-Boards run bare metal. "Runs" means verified on the board against stock ROS 2;
-"builds" means the image links and has not been run. `posix` is the default
-board on macOS, `w5100s-evb-pico2` elsewhere. The W6100 and W6300 have no
-`SEND_MAC` command, so whether they address RTPS discovery multicast correctly
-is checked only when a ROS example first runs on one.
-The [examples](examples/README.md) list what each one shows, per board.
+Every board builds every firmware example and runs bare metal. "Verified on
+hardware" names the examples run on the board against stock ROS 2, or for
+`wiznet_udp_echo` against a Linux host; an image not listed links and has not
+been run. The W6100 and W6300 have no `SEND_MAC` command, so whether they
+address RTPS discovery multicast correctly is checked only when a ROS example
+first runs on one. On a host, `ROSETTE_BOARD=posix` builds `rmw_rosette` over
+BSD sockets for `RMW_IMPLEMENTATION=rmw_rosette`; it is the default board on
+macOS, and `w5100s-evb-pico2` is the default elsewhere. The
+[examples](examples/README.md) list what each one shows, per board.
 
 ## Compatibility
 
