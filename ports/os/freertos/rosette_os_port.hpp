@@ -8,14 +8,20 @@
  * platform.hpp includes this header by its fixed name when the build selects
  * ROSETTE_OS=freertos (port.cmake beside it); see platform.hpp for the
  * contract each type satisfies. Both types create their kernel
- * object once, at construction (which may precede the scheduler start):
- * statically when the board's FreeRTOSConfig.h sets
- * configSUPPORT_STATIC_ALLOCATION, otherwise from the kernel heap. Nothing
- * allocates afterwards. On SMP ports (RP2350 dual-core) the kernel's
- * semaphores already serialize across cores.
+ * object once, at construction: statically when the board's FreeRTOSConfig.h
+ * sets configSUPPORT_STATIC_ALLOCATION, otherwise from the kernel heap.
+ * Nothing allocates afterwards. With two cores (ROSETTE_FREERTOS_CORES 2) the
+ * kernel's semaphores already serialize across cores.
+ *
+ * Construct these objects, and everything that holds one (a socket provider,
+ * a participant), in a task. Creating a kernel object before the scheduler
+ * starts leaves interrupts masked until vTaskStartScheduler() on the RP2350
+ * port, whose critical-section count starts nonzero, and on either chip with
+ * two cores, where the kernel re-enables interrupts on leaving a critical
+ * section only once the scheduler runs; USB stdio and sleep_ms() then stall.
  *
  * Event::signal_from_isr() runs from RAM (ROSETTE_RAM_FUNCTION). On the
- * RP2040 kernel port, the kernel functions it reaches run from RAM too
+ * RP2040 and RP2350 kernel ports, the kernel functions it reaches run from RAM too
  * (ROSETTE_OS_RAM_FUNCTIONS in port.cmake beside this file), so an interrupt
  * wakes a task with no flash fetch on the way.
  */
@@ -28,6 +34,10 @@
 #include "rosette_chip_port.hpp"
 #include "semphr.h"
 #include "task.h"
+
+#if defined(ROSETTE_FREERTOS_CORES) && configNUMBER_OF_CORES != ROSETTE_FREERTOS_CORES
+#  error "configNUMBER_OF_CORES differs from ROSETTE_FREERTOS_CORES (docs/configuration.md)"
+#endif
 
 namespace rosette::platform {
 

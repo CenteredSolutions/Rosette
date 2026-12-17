@@ -23,7 +23,7 @@
 
 // GPIO 16/17/18/19 are SPI0 RX/CSn/SCK/TX (matches the pico-sdk
 // wiznet_w5100s_evb_pico board header).
-#define ROSETTE_SPI_INST           spi0
+#define ROSETTE_SPI_INST spi0
 
 // RP2040 sys_clk is 125 MHz; SPI0 can achieve up to 62.5 MHz.
 // W5100S max is 33.3 MHz — use 31.25 MHz (125/4).

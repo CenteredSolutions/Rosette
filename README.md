@@ -96,7 +96,10 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 
-Every board builds every firmware example and runs bare metal. "Verified on
+Every board builds every firmware example and runs bare metal. Every board
+also builds `wiznet_udp_echo` on FreeRTOS, with one settings line
+([configuration](docs/configuration.md#freertos)); the FreeRTOS images have
+not been run on these boards. "Verified on
 hardware" names the examples run on the board against stock ROS 2, or for
 `wiznet_udp_echo` against a Linux host; an image not listed links and has not
 been run. The W6300 has no `SEND_MAC` command, so whether it addresses RTPS

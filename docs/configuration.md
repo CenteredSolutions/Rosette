@@ -86,8 +86,50 @@ Read when `ROSETTE_OS` is `freertos`.
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_FREERTOS_CONFIG_DIR` | directory | `boards/common/freertos` | Directory holding the firmware's `FreeRTOSConfig.h` |
-| `FREERTOS_KERNEL_PATH` | directory | empty: FreeRTOS-Kernel V11.1.0 is fetched | A FreeRTOS-Kernel source tree to build instead |
-| `FREERTOS_PORT` | a FreeRTOS-Kernel port name, such as `GCC_RP2040` | `GCC_ARM_CM0` on RP2040, `GCC_ARM_CM33_NTZ_NONSECURE` on RP2350 | Kernel port |
+| `ROSETTE_FREERTOS_CORES` | `1`, `2` | `1` | Cores the scheduler runs on; `2` is SMP ([one core or two](#one-core-or-two)) |
+| `FREERTOS_PORT` | `GCC_RP2040`, `GCC_RP2350_ARM_NTZ`, or another FreeRTOS-Kernel port name | `GCC_RP2040` on RP2040, `GCC_RP2350_ARM_NTZ` on RP2350 | Kernel port; the two defaults also build the Pico SDK interop, so SDK mutexes and sleeps yield to the scheduler |
+| `FREERTOS_KERNEL_PATH` | directory | empty: FreeRTOS-Kernel V11.1.0 is fetched for `GCC_RP2040`, and the Raspberry Pi fork at `4f7299d` for `GCC_RP2350_ARM_NTZ` | A FreeRTOS-Kernel source tree to build instead; for `GCC_RP2350_ARM_NTZ` it must hold `portable/ThirdParty/GCC/RP2350_ARM_NTZ`, which upstream FreeRTOS-Kernel does not |
+
+The application creates its tasks and calls `vTaskStartScheduler()`. With the
+stack-overflow or malloc-failed hook on, an application may define
+`vApplicationStackOverflowHook()` or `vApplicationMallocFailedHook()`; one it
+leaves out halts with interrupts off. `examples/wiznet_udp_echo` builds both
+ways, and its `rosette_config.freertos.cmake` is a complete settings file for a
+FreeRTOS build on any RP2040 or RP2350 board.
+
+Create Rosette's objects in a task, not in `main()` or a static initializer:
+a `Mutex` or `Event`, and anything that holds one, such as a socket provider or
+a participant. A kernel object created before the scheduler starts leaves
+interrupts masked until `vTaskStartScheduler()` on the RP2350 port, and on
+either chip with two cores, so USB stdio and `sleep_ms()` stall in between.
+
+### One core or two
+
+The shared `FreeRTOSConfig.h` reads `ROSETTE_FREERTOS_CORES`; with `2` it also
+pins the tick to core 0, runs tasks of different priorities at once, and turns
+on core affinity, which `flash_safe_execute()` needs to park the other core
+while flash is written. A firmware with its own `FreeRTOSConfig.h` makes the
+same choices there, and sets `ROSETTE_FREERTOS_CORES` to match its
+`configNUMBER_OF_CORES`: Rosette's OS port fails the build when the two differ.
+
+```cmake
+# rosette_config.cmake
+set(ROSETTE_OS freertos)
+set(ROSETTE_FREERTOS_CORES 2)
+```
+
+Two cores do not make Rosette faster. Its network runs on one task, since every
+socket call and the chip's interrupt belong to one task, and that task is best
+pinned to one core with `vTaskCoreAffinitySet()` (`examples/wiznet_udp_echo`
+pins it to core 0). The second core serves application work that would
+otherwise delay it, such as motion control. Both cores fetch code through the
+one flash cache, so code that runs from flash on both slows each other down;
+critical sections also take a hardware spin lock across cores. The kernel's
+interrupt path runs from RAM on either chip, one core or two, so the kernel's
+part of an interrupt does not wait on the shared flash. SMP also costs the
+second idle task's stack and the flash lockout task's, from the kernel heap.
+Start with `1`, and move to `2` when one core is measured busy, comparing
+end-to-end latency, not CPU load alone.
 
 ## WIZnet network
 
