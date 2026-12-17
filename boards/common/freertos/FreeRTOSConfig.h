@@ -16,6 +16,13 @@
  *     buffers (typically 1536 bytes each) plus task stacks.
  *   - configUSE_MUTEXES = 1: required for StatefulWriter / StatefulReader locks.
  *   - configUSE_TASK_NOTIFICATIONS = 1: required for write_reliable() blocking.
+ *   - configSUPPORT_PICO_SYNC_INTEROP / _TIME_INTEROP = 1: an SDK mutex or
+ *     sleep_ms() taken in a task blocks that task (ports/os/freertos/port.cmake).
+ *
+ * The stack-overflow and malloc-failed hooks are on; the OS port's defaults
+ * halt (ports/os/freertos/freertos_halt_hooks.c), and an application that
+ * defines either hook replaces that default. The application creates its tasks
+ * and starts the scheduler (examples/wiznet_udp_echo/main.cpp).
  */
 
 #pragma once
@@ -27,11 +34,23 @@
 #include "board_config.h"   /* BOARD_IS_RP2350 for port selection */
 
 // ── Processor / port ──────────────────────────────────────────────────────────
+#define configNUMBER_OF_CORES                   1
 #if BOARD_IS_RP2350
 #  define configMINIMAL_STACK_SIZE   ((uint16_t)256)
+// The RP2350_ARM_NTZ port, as Raspberry Pi configures it: the kernel runs in
+// the secure state the boot ROM enters, with no TrustZone split and no MPU,
+// and saves the FPU context of tasks that use it.
+#  define configENABLE_MPU                      0
+#  define configENABLE_TRUSTZONE                0
+#  define configRUN_FREERTOS_SECURE_ONLY        1
+#  define configENABLE_FPU                      1
 #else
 #  define configMINIMAL_STACK_SIZE   ((uint16_t)128)
 #endif
+
+// ── Pico SDK interop ──────────────────────────────────────────────────────────
+#define configSUPPORT_PICO_SYNC_INTEROP         1
+#define configSUPPORT_PICO_TIME_INTEROP         1
 
 // ── Tick and scheduling ───────────────────────────────────────────────────────
 #define configUSE_PREEMPTION                    1
@@ -66,6 +85,9 @@
 #define configTIMER_TASK_PRIORITY               (configMAX_PRIORITIES - 1)
 #define configTIMER_QUEUE_LENGTH                8
 #define configTIMER_TASK_STACK_DEPTH            256
+/* The port sets an event group from its FIFO interrupt (SDK interop), which
+ * the kernel defers through the timer task. */
+#define INCLUDE_xTimerPendFunctionCall          1
 
 // ── Debug / trace ─────────────────────────────────────────────────────────────
 #define configUSE_TRACE_FACILITY                0
@@ -105,6 +127,7 @@
 #define INCLUDE_xTaskGetCurrentTaskHandle       1
 #define INCLUDE_uxTaskPriorityGet               1
 #define INCLUDE_vTaskSuspend                    1
+#define INCLUDE_vTaskDelete                     1
 
 // ── Map FreeRTOS port interrupt vectors ───────────────────────────────────────
 #define vPortSVCHandler     isr_svcall

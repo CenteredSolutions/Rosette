@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# ports/os/freertos — the FreeRTOS OS layer: kernel mutex and binary semaphore.
+# ports/os/freertos — the FreeRTOS OS layer: kernel mutex and binary semaphore,
+# and default failure hooks.
 #
 # Included by cmake/rosette_platform.cmake with ROSETTE_PORT_DIR set to this
 # directory, after the chip port. Every target that links `rosette_platform`
@@ -14,8 +15,23 @@
 # is fetched. Its configuration is the board's: FreeRTOSConfig.h is found in
 # ROSETTE_FREERTOS_CONFIG_DIR (default boards/common/freertos/) and the
 # board's directory, and may include the chip SDK's headers that the chip port
-# names in ROSETTE_CHIP_BASE_HEADERS. The kernel's own port (FREERTOS_PORT)
-# follows ROSETTE_PROCESSOR unless the board sets it.
+# names in ROSETTE_CHIP_BASE_HEADERS.
+#
+# The kernel's own port (FREERTOS_PORT) follows ROSETTE_PROCESSOR unless the
+# board sets it:
+#
+# | Processor | FREERTOS_PORT      | Kernel                                      |
+# |-----------|--------------------|---------------------------------------------|
+# | RP2040    | GCC_RP2040         | FreeRTOS-Kernel V11.1.0                     |
+# | RP2350    | GCC_RP2350_ARM_NTZ | Raspberry Pi's FreeRTOS-Kernel fork, 4f7299d |
+#
+# Upstream FreeRTOS carries no RP2350 port. Raspberry Pi's fork is upstream
+# main of 2024-06-19 (31419bf) with its RP2350_ARM_NTZ port, a copy of
+# ARM_CM33_NTZ adapted to the Pico SDK, so an RP2350 build takes the whole
+# fork rather than that port over another kernel. The fork's generic CMake does
+# not know the port; Rosette builds it as the kernel's custom port
+# (A_CUSTOM_PORT), so both processors link the same `freertos_kernel` target.
+# A FREERTOS_KERNEL_PATH for an RP2350 build must be a checkout of the fork.
 
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
@@ -24,9 +40,9 @@ set(FETCHCONTENT_QUIET OFF)
 # target before the kernel is added.
 if(NOT DEFINED FREERTOS_PORT)
   if(ROSETTE_PROCESSOR STREQUAL "RP2350")
-    set(FREERTOS_PORT GCC_ARM_CM33_NTZ_NONSECURE CACHE STRING "" FORCE)
+    set(FREERTOS_PORT GCC_RP2350_ARM_NTZ CACHE STRING "FreeRTOS kernel port")
   else()
-    set(FREERTOS_PORT GCC_ARM_CM0 CACHE STRING "" FORCE)
+    set(FREERTOS_PORT GCC_RP2040 CACHE STRING "FreeRTOS kernel port")
   endif()
 endif()
 set(FREERTOS_HEAP 4 CACHE STRING "" FORCE)
@@ -50,7 +66,15 @@ endif()
 if(NOT TARGET freertos_kernel)
   if(DEFINED FREERTOS_KERNEL_PATH AND EXISTS "${FREERTOS_KERNEL_PATH}")
     message(STATUS "Using local FreeRTOS-Kernel: ${FREERTOS_KERNEL_PATH}")
-    add_subdirectory(${FREERTOS_KERNEL_PATH} freertos_kernel EXCLUDE_FROM_ALL)
+    set(_rf_kernel_dir "${FREERTOS_KERNEL_PATH}")
+  elseif(FREERTOS_PORT STREQUAL "GCC_RP2350_ARM_NTZ")
+    message(STATUS "Fetching Raspberry Pi FreeRTOS-Kernel 4f7299d — first run only")
+    FetchContent_Declare(freertos_kernel_rp2350
+      URL      https://github.com/raspberrypi/FreeRTOS-Kernel/archive/4f7299d6ea746b27a9dd19e87af568e34bd65b15.tar.gz
+      URL_HASH SHA256=f0201a1786d3fd5cd2d4c52f954d8ab766ccb3606369909ec3ded021709211e6
+      SOURCE_SUBDIR _rosette_not_a_cmake_dir)
+    FetchContent_MakeAvailable(freertos_kernel_rp2350)
+    set(_rf_kernel_dir "${freertos_kernel_rp2350_SOURCE_DIR}")
   else()
     message(STATUS "Fetching FreeRTOS-Kernel V11.1.0 — first run only")
     FetchContent_Declare(freertos_kernel
@@ -58,15 +82,49 @@ if(NOT TARGET freertos_kernel)
       GIT_TAG        V11.1.0
       GIT_SHALLOW    TRUE
       GIT_PROGRESS   TRUE
-      GIT_SUBMODULES "")
+      GIT_SUBMODULES ""
+      SOURCE_SUBDIR  _rosette_not_a_cmake_dir)
     FetchContent_MakeAvailable(freertos_kernel)
+    set(_rf_kernel_dir "${freertos_kernel_SOURCE_DIR}")
   endif()
+
+  # The kernel adds a custom port's sources from `freertos_kernel_port`, which
+  # must exist before the kernel does; FREERTOS_PORT reads A_CUSTOM_PORT only
+  # while the kernel's directory is added.
+  set(_rf_port "${FREERTOS_PORT}")
+  if(FREERTOS_PORT STREQUAL "GCC_RP2350_ARM_NTZ")
+    set(_rf_rp2350_dir "${_rf_kernel_dir}/portable/ThirdParty/GCC/RP2350_ARM_NTZ/non_secure")
+    if(NOT EXISTS "${_rf_rp2350_dir}/port.c")
+      message(FATAL_ERROR "FreeRTOS kernel ${_rf_kernel_dir} has no RP2350_ARM_NTZ port: "
+                          "an RP2350 build needs Raspberry Pi's FreeRTOS-Kernel fork")
+    endif()
+
+    add_library(freertos_kernel_port OBJECT
+      ${_rf_rp2350_dir}/port.c
+      ${_rf_rp2350_dir}/portasm.c)
+    add_library(freertos_kernel_port_headers INTERFACE)
+    target_include_directories(freertos_kernel_port_headers INTERFACE ${_rf_rp2350_dir})
+    # As the kernel links its own GCC_RP2040 port: the port installs its
+    # exception handlers and reads clk_sys through these SDK libraries.
+    target_link_libraries(freertos_kernel_port PRIVATE
+      freertos_kernel_port_headers freertos_kernel_include
+      pico_base_headers hardware_clocks hardware_exception)
+    set(FREERTOS_PORT A_CUSTOM_PORT)
+  endif()
+
+  add_subdirectory(${_rf_kernel_dir} freertos_kernel EXCLUDE_FROM_ALL)
+  set(FREERTOS_PORT "${_rf_port}")
 endif()
 
 target_include_directories(rosette_platform PUBLIC ${ROSETTE_PORT_DIR})
 target_link_libraries(rosette_platform PUBLIC freertos_kernel)
 
-# The kernel's Pico SDK port (a board sets FREERTOS_PORT=GCC_RP2040). Its
+# Default stack-overflow and malloc-failed hooks, in the kernel library so a
+# hook the application does not define resolves from the same archive as the
+# kernel code that calls it (freertos_halt_hooks.c).
+target_sources(freertos_kernel PRIVATE ${ROSETTE_PORT_DIR}/freertos_halt_hooks.c)
+
+# The kernel's Pico SDK ports (GCC_RP2040, GCC_RP2350_ARM_NTZ). Their
 # headers and port.c include SDK headers the kernel's generic CMake does not
 # provide (the port's own library.cmake would), and the SDK sources compiled
 # into each image take the port's adapter header, so an SDK mutex (stdio,
@@ -85,8 +143,14 @@ target_link_libraries(rosette_platform PUBLIC freertos_kernel)
 # and pico_flash fails the build unless configUSE_CORE_AFFINITY is 1, since
 # the handshake pins that task to the other core. With 1, flash.c compiles no
 # FreeRTOS handshake and flash_safe_execute() is unaffected by this define.
-if(FREERTOS_PORT STREQUAL "GCC_RP2040")
+if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM_NTZ")
   get_target_property(_rf_kernel_dir freertos_kernel SOURCE_DIR)
+  if(FREERTOS_PORT STREQUAL "GCC_RP2040")
+    set(_rf_adapter ${_rf_kernel_dir}/portable/ThirdParty/GCC/RP2040/include/freertos_sdk_config.h)
+  else()
+    set(_rf_adapter ${_rf_kernel_dir}/portable/ThirdParty/GCC/RP2350_ARM_NTZ/non_secure/freertos_sdk_config.h)
+  endif()
+
   target_link_libraries(freertos_kernel_port_headers INTERFACE
     hardware_sync_headers hardware_irq_headers hardware_clocks_headers
     hardware_exception_headers pico_sync_headers pico_time_headers)
@@ -96,9 +160,14 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040")
   target_compile_definitions(rosette_platform PUBLIC
     LIB_FREERTOS_KERNEL=1
     FREE_RTOS_KERNEL_SMP=1
-    PICO_CONFIG_RTOS_ADAPTER_HEADER=${_rf_kernel_dir}/portable/ThirdParty/GCC/RP2040/include/freertos_sdk_config.h)
+    PICO_CONFIG_RTOS_ADAPTER_HEADER=${_rf_adapter})
+endif()
 
-  # The kernel's interrupt path runs from RAM. The chip port's
+if(FREERTOS_PORT STREQUAL "GCC_RP2040")
+
+  # On GCC_RP2040 the kernel's interrupt path runs from RAM (on
+  # GCC_RP2350_ARM_NTZ it runs from flash: no list has been read from that
+  # port's call graph). The chip port's
   # rosette_chip_add_image_outputs() places these functions
   # (ports/chip/rp2/linker_ram_placement.cmake); naming them is the kernel's
   # side. The list is every kernel function an interrupt reaches on this port,

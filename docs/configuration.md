@@ -86,8 +86,15 @@ Read when `ROSETTE_OS` is `freertos`.
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_FREERTOS_CONFIG_DIR` | directory | `boards/common/freertos` | Directory holding the firmware's `FreeRTOSConfig.h` |
-| `FREERTOS_KERNEL_PATH` | directory | empty: FreeRTOS-Kernel V11.1.0 is fetched | A FreeRTOS-Kernel source tree to build instead |
-| `FREERTOS_PORT` | a FreeRTOS-Kernel port name, such as `GCC_RP2040` | `GCC_ARM_CM0` on RP2040, `GCC_ARM_CM33_NTZ_NONSECURE` on RP2350 | Kernel port |
+| `FREERTOS_PORT` | `GCC_RP2040`, `GCC_RP2350_ARM_NTZ`, or another FreeRTOS-Kernel port name | `GCC_RP2040` on RP2040, `GCC_RP2350_ARM_NTZ` on RP2350 | Kernel port; the two defaults also build the Pico SDK interop, so SDK mutexes and sleeps yield to the scheduler |
+| `FREERTOS_KERNEL_PATH` | directory | empty: FreeRTOS-Kernel V11.1.0 is fetched for `GCC_RP2040`, and the Raspberry Pi fork at `4f7299d` for `GCC_RP2350_ARM_NTZ` | A FreeRTOS-Kernel source tree to build instead; for `GCC_RP2350_ARM_NTZ` it must hold `portable/ThirdParty/GCC/RP2350_ARM_NTZ`, which upstream FreeRTOS-Kernel does not |
+
+The application creates its tasks and calls `vTaskStartScheduler()`. With the
+stack-overflow or malloc-failed hook on, an application may define
+`vApplicationStackOverflowHook()` or `vApplicationMallocFailedHook()`; one it
+leaves out halts with interrupts off. `examples/wiznet_udp_echo` builds both
+ways, and its `rosette_config.freertos.cmake` is a complete settings file for a
+FreeRTOS build on any RP2040 or RP2350 board.
 
 ## WIZnet network
 
