@@ -85,18 +85,22 @@ jobs:
         run: arm-none-eabi-size build/firmware/examples/*/*.elf
 
   # The FreeRTOS images of the examples that run under a scheduler, one board
-  # per CPU, from the settings file a firmware project would use. These need
-  # no ROS 2 C stack, so the job builds from a clean checkout.
+  # per CPU, on one core and on both (SMP), from the settings file a firmware
+  # project would use. These need no ROS 2 C stack, so the job builds from a
+  # clean checkout.
   freertos:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        cpu: [rp2040, rp2350]
+        cores: [1, 2]
         include:
           - cpu: rp2040
             board: w5100s-evb-pico
           - cpu: rp2350
             board: w6100-evb-pico2
+    name: freertos (${{ matrix.cpu }}, ${{ matrix.cores }} core)
     container: ros:humble-ros-base
     defaults:
       run:
@@ -113,7 +117,7 @@ jobs:
       - name: Configure
         run: |
           cmake -S . -B build/freertos -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
-                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_BUILD_TYPE=Release -DROSETTE_FREERTOS_CORES=${{ matrix.cores }} \
                 -DROSETTE_CONFIG="$PWD/examples/wiznet_udp_echo/rosette_config.freertos.cmake"
 
       - name: Build

@@ -51,6 +51,14 @@ if(NOT DEFINED ROSETTE_FREERTOS_CONFIG_DIR)
   set(ROSETTE_FREERTOS_CONFIG_DIR "${ROSETTE_ROOT}/boards/common/freertos")
 endif()
 
+if(NOT DEFINED ROSETTE_FREERTOS_CORES)
+  set(ROSETTE_FREERTOS_CORES 1)
+endif()
+
+if(NOT ROSETTE_FREERTOS_CORES MATCHES "^[12]$")
+  message(FATAL_ERROR "ROSETTE_FREERTOS_CORES is '${ROSETTE_FREERTOS_CORES}': use 1 or 2")
+endif()
+
 if(NOT TARGET freertos_config)
   add_library(freertos_config INTERFACE)
   target_include_directories(freertos_config SYSTEM INTERFACE
@@ -58,6 +66,12 @@ if(NOT TARGET freertos_config)
     "${ROSETTE_BOARD_DIR}")
   target_link_libraries(freertos_config INTERFACE ${ROSETTE_CHIP_BASE_HEADERS})
 endif()
+
+# Every source that includes FreeRTOS.h links freertos_config: the kernel, its
+# port, the SDK sources the interop compiles into each image, and Rosette's OS
+# port, which fails the build if FreeRTOSConfig.h disagrees with this count.
+target_compile_definitions(freertos_config INTERFACE
+  ROSETTE_FREERTOS_CORES=${ROSETTE_FREERTOS_CORES})
 
 if(DEFINED ENV{FREERTOS_KERNEL_PATH})
   set(FREERTOS_KERNEL_PATH "$ENV{FREERTOS_KERNEL_PATH}")

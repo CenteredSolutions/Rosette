@@ -6,7 +6,8 @@
  * @brief FreeRTOS kernel configuration for the RTPS stack on RP2040/RP2350.
  *
  * This file is included by FreeRTOS-Kernel headers.  The values below are
- * tuned for the RTPS workload on a single-core FreeRTOS build.
+ * tuned for the RTPS workload, on one core or on both (SMP), as the
+ * ROSETTE_FREERTOS_CORES setting picks (docs/configuration.md#freertos).
  *
  * Key choices and rationale:
  *   - configTICK_RATE_HZ = 1000: 1 ms tick granularity matches RTPS timing
@@ -34,7 +35,15 @@
 #include "board_config.h"   /* BOARD_IS_RP2350 for port selection */
 
 // ── Processor / port ──────────────────────────────────────────────────────────
-#define configNUMBER_OF_CORES                   1
+// One core, or SMP across both: the ROSETTE_FREERTOS_CORES setting.
+#define configNUMBER_OF_CORES                   ROSETTE_FREERTOS_CORES
+#if configNUMBER_OF_CORES > 1
+#  define configTICK_CORE                       0
+#  define configRUN_MULTIPLE_PRIORITIES         1
+// pico_flash pins its flash lockout task to the other core.
+#  define configUSE_CORE_AFFINITY               1
+#  define configUSE_PASSIVE_IDLE_HOOK           0
+#endif
 #if BOARD_IS_RP2350
 #  define configMINIMAL_STACK_SIZE   ((uint16_t)256)
 // The RP2350_ARM_NTZ port, as Raspberry Pi configures it: the kernel runs in
@@ -133,3 +142,11 @@
 #define vPortSVCHandler     isr_svcall
 #define xPortPendSVHandler  isr_pendsv
 #define xPortSysTickHandler isr_systick
+// The names above put the handlers in the SDK's vector table at link time,
+// so the port installs none at run time.
+#define configUSE_DYNAMIC_EXCEPTION_HANDLERS    0
+
+// The kernel port's defaults for what is not set above: with two cores, the
+// SMP spin locks (the SDK's PICO_SPINLOCK_ID_OS1 / OS2). Last, so every
+// setting here takes precedence over the port's #ifndef defaults.
+#include "rp2040_config.h"

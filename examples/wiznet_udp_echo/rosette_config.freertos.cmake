@@ -11,3 +11,7 @@
 # The board picks the kernel port from its processor and the kernel
 # configuration from boards/common/freertos/FreeRTOSConfig.h.
 set(ROSETTE_OS freertos)
+
+# Both cores (SMP) instead of one; docs/configuration.md#one-core-or-two says
+# when that helps.
+# set(ROSETTE_FREERTOS_CORES 2)
