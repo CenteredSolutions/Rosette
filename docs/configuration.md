@@ -118,18 +118,18 @@ set(ROSETTE_OS freertos)
 set(ROSETTE_FREERTOS_CORES 2)
 ```
 
-Two cores do not make Rosette faster. Its network runs on one task, since
-every socket call and the chip's interrupt belong to one task, and that task
-is best pinned to one core with `vTaskCoreAffinitySet()`
-(`examples/wiznet_udp_echo` pins it to core 0). The second core serves
-application work that would otherwise delay it, such as motion control. Both
-cores fetch code through the one flash cache, so code that runs from flash on
-both slows each other down; critical sections also take a hardware spin lock
-across cores. The RP2040 kernel's interrupt path runs from RAM on one core or
-two; the RP2350's runs from flash. SMP also costs the second idle task's stack
-and the flash lockout task's, from the kernel heap. Start with `1`, and move
-to `2` when one core is measured busy, comparing end-to-end latency, not CPU
-load alone.
+Two cores do not make Rosette faster. Its network runs on one task, since every
+socket call and the chip's interrupt belong to one task, and that task is best
+pinned to one core with `vTaskCoreAffinitySet()` (`examples/wiznet_udp_echo`
+pins it to core 0). The second core serves application work that would
+otherwise delay it, such as motion control. Both cores fetch code through the
+one flash cache, so code that runs from flash on both slows each other down;
+critical sections also take a hardware spin lock across cores. The kernel's
+interrupt path runs from RAM on either chip, one core or two, so the kernel's
+part of an interrupt does not wait on the shared flash. SMP also costs the
+second idle task's stack and the flash lockout task's, from the kernel heap.
+Start with `1`, and move to `2` when one core is measured busy, comparing
+end-to-end latency, not CPU load alone.
 
 ## WIZnet network
 

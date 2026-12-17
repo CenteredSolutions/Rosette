@@ -7,9 +7,9 @@
 # Included by cmake/rosette_platform.cmake with ROSETTE_PORT_DIR set to this
 # directory, after the chip port. Every target that links `rosette_platform`
 # finds this directory's rosette_os_port.hpp through platform.hpp, and links
-# the kernel, `freertos_kernel`. On the RP2040 kernel port it names the
-# kernel's interrupt path in ROSETTE_OS_RAM_FUNCTIONS, which the chip port
-# links into RAM.
+# the kernel, `freertos_kernel`. On the RP2040 and RP2350 kernel ports it
+# names the kernel's interrupt path in ROSETTE_OS_RAM_FUNCTIONS, which the
+# chip port links into RAM.
 #
 # The kernel comes from FREERTOS_KERNEL_PATH (environment or -D) when set, or
 # is fetched. Its configuration is the board's: FreeRTOSConfig.h is found in
@@ -177,24 +177,24 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM
     PICO_CONFIG_RTOS_ADAPTER_HEADER=${_rf_adapter})
 endif()
 
-if(FREERTOS_PORT STREQUAL "GCC_RP2040")
+if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM_NTZ")
 
-  # On GCC_RP2040 the kernel's interrupt path runs from RAM (on
-  # GCC_RP2350_ARM_NTZ it runs from flash: no list has been read from that
-  # port's call graph). The chip port's
+  # The kernel's interrupt path runs from RAM. The chip port's
   # rosette_chip_add_image_outputs() places these functions
   # (ports/chip/rp2/linker_ram_placement.cmake); naming them is the kernel's
-  # side. The list is every kernel function an interrupt reaches on this port,
-  # read from the call graph of MinSizeRel single- and dual-core images. A
+  # side. Each port's list is every kernel function an interrupt reaches on
+  # that port, read from the call graph of single- and dual-core images, so a
+  # list is read again whenever the kernel it was read from changes. A name
+  # the image lacks costs nothing, so one list serves one core and two. A
   # handler is listed under both of its names: with
-  # configUSE_DYNAMIC_EXCEPTION_HANDLERS 0 (or a FreeRTOSConfig.h that aliases
-  # them, as boards/common/freertos/ does) portmacro.h compiles
-  # xPortPendSVHandler as isr_pendsv, and a name the image lacks costs
-  # nothing. At -Os the
-  # compiler keeps a `static inline` helper with several callers out of line
-  # (each translation unit its own copy, all matched by name), so the port's
-  # lock helper is listed; a function it does inline has no section and needs
-  # no entry:
+  # configUSE_DYNAMIC_EXCEPTION_HANDLERS 0 (as boards/common/freertos/ sets)
+  # portmacro.h or FreeRTOSConfig.h compiles it under its isr_* name. At -Os
+  # the compiler keeps a `static inline` helper with several callers out of
+  # line (each translation unit its own copy, all matched by name), so the
+  # port's lock helper is listed; a function it does inline has no section and
+  # needs no entry.
+  #
+  # GCC_RP2040, from MinSizeRel images of FreeRTOS-Kernel V11.1.0:
   #
   # | Source         | Functions                                     | Reached from               |
   # |----------------|-----------------------------------------------|----------------------------|
@@ -219,30 +219,72 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040")
   # |                | prvCopyDataToQueue                            | FromISR                    |
   # | list.c         | vListInsertEnd, vListInsert, uxListRemove     | all of the above           |
   #
+  # GCC_RP2350_ARM_NTZ, from MinSizeRel and Release images of the Raspberry Pi
+  # fork at 4f7299d. SVC starts the scheduler and nothing else, as no MPU or
+  # TrustZone is configured, so it stays in flash; cross-core wakes and the SDK
+  # interop arrive on a SIO doorbell, not the FIFO:
+  #
+  # | Source         | Functions                                     | Reached from               |
+  # |----------------|-----------------------------------------------|----------------------------|
+  # | portasm.c      | PendSV_Handler (isr_pendsv)                   | PendSV                     |
+  # | port.c         | SysTick_Handler (isr_systick)                 | SysTick                    |
+  # | port.c         | prvDoorbellInterruptHandler                   | the cross-core doorbell    |
+  # | port.c         | vYieldCore                                    | a wake for the other core  |
+  # | port.c         | vPortValidateInterruptPriority                | every FromISR call         |
+  # | portasm.c      | ulSetInterruptMask, vClearInterruptMask       | ISR critical sections      |
+  # | portmacro.h    | vPortRecursiveLock                            | ISR critical sections, SMP |
+  # | tasks.c        | vTaskSwitchContext, xTaskGetCurrentTaskHandle | PendSV                     |
+  # | tasks.c        | xTaskIncrementTick,                           | SysTick                    |
+  # |                | prvResetNextTaskUnblockTime                   |                            |
+  # | tasks.c        | vTaskEnterCriticalFromISR,                    | SysTick, xQueueGiveFromISR |
+  # |                | vTaskExitCriticalFromISR                      | (SMP)                      |
+  # | tasks.c        | xTaskRemoveFromEventList, prvYieldForTask,    | xQueueGiveFromISR          |
+  # |                | uxTaskGetNumberOfTasks                        |                            |
+  # | queue.c        | xQueueGiveFromISR                             | Event::signal_from_isr()   |
+  # | timers.c       | xTimerPendFunctionCallFromISR                 | the doorbell, one core     |
+  # | queue.c        | xQueueGenericSendFromISR,                     | xTimerPendFunctionCall-    |
+  # |                | prvCopyDataToQueue                            | FromISR                    |
+  # | list.c         | vListInsertEnd, uxListRemove                  | all of the above           |
+  #
   # Some calls on these paths stay in flash: vApplicationStackOverflowHook,
   # which runs only on a detected overflow; prvCopyDataToQueue's mutex branch
   # (xTaskPriorityDisinherit), which the timer queue never takes; and the
-  # SDK's __wrap_memset and __wrap_memcpy, which are outside the kernel
-  # library and forward to the boot ROM.
+  # C library's memcpy (the SDK's __wrap_memcpy on RP2040, forwarding to the
+  # boot ROM), which is outside the kernel library.
   #
   # Cost, in .data: about 1.6 KB of RAM on a single-core image and 2.7 KB on
-  # a dual-core one; flash shrinks, since per-function sections let
-  # --gc-sections drop the kernel functions an image never calls.
+  # a dual-core one, on either chip (RP2350 wiznet_udp_echo: +1.5 KB and
+  # +2.7 KB); flash shrinks, by 5.3 KB on that image, since per-function
+  # sections let --gc-sections drop the kernel functions an image never calls.
   target_compile_options(freertos_kernel PRIVATE -ffunction-sections)
   target_compile_options(freertos_kernel_port PRIVATE -ffunction-sections)
   set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_LIBRARY freertos_kernel)
-  set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
-    xPortPendSVHandler isr_pendsv xPortSysTickHandler isr_systick
-    prvFIFOInterruptHandler vYieldCore
-    ulSetInterruptMaskFromISR vClearInterruptMaskFromISR vPortRecursiveLock
-    vTaskSwitchContext xTaskGetCurrentTaskHandle
-    xTaskIncrementTick prvAddCurrentTaskToDelayedList prvResetNextTaskUnblockTime
-    vTaskEnterCriticalFromISR vTaskExitCriticalFromISR
-    xTaskRemoveFromEventList prvYieldForTask uxTaskGetNumberOfTasks
-    xQueueGiveFromISR
-    xEventGroupSetBitsFromISR xTimerPendFunctionCallFromISR
-    xQueueGenericSendFromISR prvCopyDataToQueue
-    vListInsertEnd vListInsert uxListRemove)
+  if(FREERTOS_PORT STREQUAL "GCC_RP2040")
+    set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
+      xPortPendSVHandler isr_pendsv xPortSysTickHandler isr_systick
+      prvFIFOInterruptHandler vYieldCore
+      ulSetInterruptMaskFromISR vClearInterruptMaskFromISR vPortRecursiveLock
+      vTaskSwitchContext xTaskGetCurrentTaskHandle
+      xTaskIncrementTick prvAddCurrentTaskToDelayedList prvResetNextTaskUnblockTime
+      vTaskEnterCriticalFromISR vTaskExitCriticalFromISR
+      xTaskRemoveFromEventList prvYieldForTask uxTaskGetNumberOfTasks
+      xQueueGiveFromISR
+      xEventGroupSetBitsFromISR xTimerPendFunctionCallFromISR
+      xQueueGenericSendFromISR prvCopyDataToQueue
+      vListInsertEnd vListInsert uxListRemove)
+  else()
+    set_property(GLOBAL PROPERTY ROSETTE_OS_RAM_FUNCTIONS
+      PendSV_Handler isr_pendsv SysTick_Handler isr_systick
+      prvDoorbellInterruptHandler vYieldCore vPortValidateInterruptPriority
+      ulSetInterruptMask vClearInterruptMask vPortRecursiveLock
+      vTaskSwitchContext xTaskGetCurrentTaskHandle
+      xTaskIncrementTick prvResetNextTaskUnblockTime
+      vTaskEnterCriticalFromISR vTaskExitCriticalFromISR
+      xTaskRemoveFromEventList prvYieldForTask uxTaskGetNumberOfTasks
+      xQueueGiveFromISR xTimerPendFunctionCallFromISR
+      xQueueGenericSendFromISR prvCopyDataToQueue
+      vListInsertEnd uxListRemove)
+  endif()
 endif()
 
 # Examples that use FreeRTOS directly check this.
