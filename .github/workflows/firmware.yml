@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# Build every example firmware image for one board per CPU, linked against the
-# ROS 2 C client stack, so a source file missing from a firmware library list
+# Build every example firmware image, linked against the ROS 2 C client stack,
+# for one board per CPU and for the W6300 board, whose chip neither of those
+# carries, so a source file missing from a firmware library list
 # (cmake/rmw_rosette_firmware.cmake and its neighbors) fails here and not on a
 # developer's bench. port-stub links only the portable RTPS core; this job
 # links rmw_rosette, rcl and rclc as a board does.
@@ -37,6 +38,9 @@ jobs:
             board: w5100s-evb-pico
           - cpu: rp2350
             board: w5100s-evb-pico2
+          # The W6300 and its QSPI bus; the C stack is the RP2350 one above.
+          - cpu: rp2350
+            board: w6300-evb-pico2
     # The bootstrap builds the stack with colcon and the ROS 2 Python tools.
     container: ros:humble-ros-base
     defaults:
