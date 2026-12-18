@@ -8,6 +8,7 @@
 
 #include "rmw_rosette/ros_discovery_info_reader.hpp"
 
+#include <atomic>
 #include <cstring>
 #include <new>
 #include <string>
@@ -123,9 +124,9 @@ void RosDiscoveryInfoReader::on_change(const rtps::CacheChange& change, void* se
         std::vector<NodeName> nodes;
         if (!decode_participant_node_names(change.payload.data, change.payload.size, nodes)) {
             // Once per process: every sample from a big-endian peer would repeat it.
-            static bool logged = false;
-            if (!logged && change.payload.size >= 2u) {
-                logged = true;
+            // Atomic because each context's pump runs this under its own lock.
+            static std::atomic<bool> logged{false};
+            if (change.payload.size >= 2u && !logged.exchange(true, std::memory_order_relaxed)) {
                 RTPS_LOG_W("rmw_rosette",
                            "a ros_discovery_info sample with encapsulation %02x%02x was not "
                            "decoded; its participant's nodes are not listed",
