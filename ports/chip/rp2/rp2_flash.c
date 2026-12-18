@@ -71,9 +71,9 @@ void rosette_platform_flash_write(uint32_t addr, const void* data, uint32_t size
 }
 
 #ifdef XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
-#define ROSETTE_FLASH_READ_BASE XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
+#  define ROSETTE_FLASH_READ_BASE XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
 #else
-#define ROSETTE_FLASH_READ_BASE XIP_BASE
+#  define ROSETTE_FLASH_READ_BASE XIP_BASE
 #endif
 
 void rosette_platform_flash_read(uint32_t addr, void* data, uint32_t size) {
