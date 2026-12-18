@@ -14,11 +14,16 @@
  * opted in), the operation runs with interrupts off on this core only, which
  * is what a single-core image needs and what this port did before.
  *
- * Addresses are byte offsets from the start of flash (XIP_BASE); erases are
- * whole sectors and programs whole pages (flash.hpp).
+ * Addresses are physical byte offsets from the start of the flash chip;
+ * erases are whole sectors and programs whole pages (flash.hpp). On the
+ * RP2350 an image booted from a partition sees only that partition at
+ * XIP_BASE, translated, and a read past its end bus-faults, so reads use the
+ * untranslated, uncached execute-in-place alias instead. The RP2040 has no
+ * translation and reads at XIP_BASE.
  *
  * References: Pico SDK pico_flash flash_safe_execute(), hardware_flash
- * flash_range_erase() / flash_range_program(); RP2350 datasheet §5.1.
+ * flash_range_erase() / flash_range_program(); RP2350 datasheet §5.1,
+ * §5.1.19 (address translation), §4.4.1 (XIP address aliases).
  */
 
 #include <stdint.h>
@@ -65,6 +70,12 @@ void rosette_platform_flash_write(uint32_t addr, const void* data, uint32_t size
     run_flash_op(&request);
 }
 
+#ifdef XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
+#define ROSETTE_FLASH_READ_BASE XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE
+#else
+#define ROSETTE_FLASH_READ_BASE XIP_BASE
+#endif
+
 void rosette_platform_flash_read(uint32_t addr, void* data, uint32_t size) {
-    memcpy(data, (const void*)(XIP_BASE + addr), size);
+    memcpy(data, (const void*)(ROSETTE_FLASH_READ_BASE + addr), size);
 }
