@@ -9,6 +9,9 @@
  * uses. The on-chip W6100 RST line is active-low.
  *
  * Reference: WIZnet W6100-EVB-Pico2 board documentation.
+ *
+ * The pins are settings in board.cmake, which a firmware's rosette_config.cmake
+ * can change (docs/configuration.md); rosette_bsp defines ROSETTE_PIN_* from them.
  */
 
 #pragma once
@@ -26,15 +29,6 @@
 // W6100 on SPI0: GPIO 16/17/18/19 are SPI0 RX/CSn/SCK/TX on RP2350.
 #define ROSETTE_SPI_INST           spi0
 
-#define ROSETTE_PIN_SPI_SCK        18
-#define ROSETTE_PIN_SPI_TX         19   ///< MOSI
-#define ROSETTE_PIN_SPI_RX         16   ///< MISO
-#define ROSETTE_PIN_SPI_CS         17   ///< W6100 /CS (active-low, GPIO-driven)
-
-// ── W6100 control lines ──────────────────────────────────────────────────────
-#define ROSETTE_PIN_WIZNET_RST     20   ///< Active-low reset
-#define ROSETTE_PIN_WIZNET_INT     21   ///< Active-low interrupt (optional)
-
 // ── SPI clock speed ─────────────────────────────────────────────────────────
 // W6100 maximum SPI clock: 33.3 MHz. Use 31.25 MHz (250/8) on RP2350.
 #define ROSETTE_SPI_BAUDRATE_HZ    (31250000u)
@@ -43,9 +37,6 @@
 // Hold RST low well past the datasheet minimum, then wait for PLL lock.
 #define ROSETTE_WIZNET_RST_HOLD_MS   2u
 #define ROSETTE_WIZNET_RST_WAIT_MS   150u
-
-// ── User LED ────────────────────────────────────────────────────────────────
-#define ROSETTE_PIN_LED            25
 
 // ── MAC address ─────────────────────────────────────────────────────────────
 // WIZnet OUI 00:08:DC; last 3 bytes come from the RP2350 unique ID at runtime.

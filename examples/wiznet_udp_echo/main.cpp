@@ -27,6 +27,11 @@
  * participant driver uses, so a round trip far below the one-second wait
  * shows that INT reaches the MCU.
  *
+ * On a FreeRTOS build (ROSETTE_OS=freertos, as rosette_config.freertos.cmake
+ * beside this file sets) the same loop runs on one task, started by main(),
+ * which is how an application with tasks of its own keeps the network: every
+ * socket call on one task, pinned to core 0 when the kernel runs on both.
+ *
  * From a host on the same link: tools/wiznet_udp_echo_probe.py <board IPv4>
  * (ping, ping6, and echo round trips for every address the board prints).
  *
@@ -232,10 +237,8 @@ void serve_status(net::Socket* s, const EchoSocket& v4, const EchoSocket& v6) {
     }
 }
 
-}  // namespace
-
-int main() {
-    board_init();
+/// @brief Brings the board network up and serves echo and status forever.
+[[noreturn]] void run_echo() {
     pf::sleep_ms(1500u);  // give the USB console time to enumerate
     std::printf("\n[echo] wiznet_udp_echo\n");
 
@@ -283,4 +286,36 @@ int main() {
             }
         }
     }
+}
+
+#ifdef ROSETTE_OS_FREERTOS
+// Words, not bytes: the console line buffer, printf, and the network bring-up.
+constexpr uint32_t kEchoTaskStackWords = 1024u;
+#endif
+
+}  // namespace
+
+int main() {
+    board_init();
+
+#ifdef ROSETTE_OS_FREERTOS
+    TaskHandle_t echo = nullptr;
+    if (xTaskCreate([](void*) { run_echo(); }, "echo", kEchoTaskStackWords, nullptr,
+                    tskIDLE_PRIORITY + 1, &echo)
+        != pdPASS) {
+        panic("[echo] no heap for the echo task");
+    }
+
+#  if configNUMBER_OF_CORES > 1
+    // Every socket call stays on one task, and the chip's INT interrupt is
+    // enabled by that task; pinning keeps both on core 0, leaving core 1 to
+    // the application.
+    vTaskCoreAffinitySet(echo, 1u << 0);
+#  endif
+
+    vTaskStartScheduler();
+    panic("[echo] the scheduler returned");
+#else
+    run_echo();
+#endif
 }

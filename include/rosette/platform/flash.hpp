@@ -87,6 +87,10 @@ void rosette_platform_flash_write(uint32_t addr, const void* data, uint32_t size
 /**
  * @brief Reads @p size bytes from flash at @p addr into @p data.
  *
+ * Offsets are physical, as for erase and write: an image booted from a
+ * partition, which sees only that partition at its execute-in-place address,
+ * still reads every byte of the chip, including other partitions.
+ *
  * @param[in] addr Byte offset from the start of flash.
  * @param[out] data Destination buffer of at least @p size bytes.
  * @param[in] size Number of bytes to read.
