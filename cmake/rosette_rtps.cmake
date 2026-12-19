@@ -45,6 +45,13 @@ if(TARGET rosette_rtps)
   return()
 endif()
 
+# A firmware may include this file from its own directory, where a value from
+# its rosette_config.cmake is a normal variable that declaring the cache entry
+# below must not remove (CMP0126 NEW). include() scopes this to the file.
+if(POLICY CMP0126)
+  cmake_policy(SET CMP0126 NEW)
+endif()
+
 set(ROSETTE_RTPS_MAX_DATAGRAM_SIZE 1472 CACHE STRING "Largest UDP payload the link carries")
 set(ROSETTE_RTPS_MAX_SAMPLE_SIZE 4096 CACHE STRING "Largest serialized sample sent or received")
 set(ROSETTE_RTPS_MAX_SAMPLE_BLOCKS 2 CACHE STRING "Samples larger than one datagram held at once")
