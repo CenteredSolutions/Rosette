@@ -13,21 +13,20 @@ Every discovery table is a static array sized in
 linker map shows the worst case, and nothing fails at runtime that did not fail
 at boot. On a host it means guessing:
 
-| Table | Default | Setting | Fails when |
+| Table | Host default | Setting | Fails when |
 |---|---:|---|---|
-| known and active participants | 32 | `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, `..._KNOWN_PARTICIPANTS` | the 33rd process joins |
-| remote endpoints, per direction | 128 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | a large graph announces more |
-| origins | 32 | `RTPS_MAX_REMOTE_ORIGINS` (participants) | a one-octet index caps them at 254 |
-| locator lists | 4 | `RTPS_MAX_REMOTE_LOCATOR_LISTS` | more than 4 Fast DDS peers |
-| matched readers, writers | derived | `RMW_ROSETTE_MATCHED_READERS`, `..._WRITERS` | `/rosout` on a big graph |
+| known and active participants | 128 | `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, `..._KNOWN_PARTICIPANTS` | the 129th process joins |
+| remote endpoints, per direction | 512 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | a large graph announces more |
+| origins | 254 | participants + locator lists | a one-octet index caps them at 254 |
+| locator lists | 126 | `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` | more Fast DDS peers than lists |
+| matched readers, writers | 1024 | `RMW_ROSETTE_MATCHED_READERS`, `..._WRITERS` | `/rosout` on a big graph |
 
 Every entry is static storage whether the graph uses it or not; a known
 participant alone is 72 octets on a Cortex-M0+. A laptop running
-`ros2 topic list` on a 5-process graph pays for 32, and a plant with 300
-processes is turned away at 32. Raising the defaults, as a container image's
-host profile does (128 participants, 512 remote endpoints), raises the idle
-cost of every container and still turns away the 129th process. Neither number
-is right, because the graph size is known only at runtime.
+`ros2 topic list` on a 5-process graph pays for 128, and a plant with 300
+processes is turned away at 128. Raising the defaults raises the idle cost of
+every process and only moves the limit. No one number is right, because the
+graph size is known only at runtime.
 
 Full-capacity scans have the same flaw: `SpdpReader` walks all
 `RTPS_MAX_KNOWN_PEERS` slots (`spdp.hpp`), so a larger static table also costs

@@ -6,8 +6,8 @@
  * @brief The WIZnet EVB-Pico boards' driver types: chip + bus + socket provider.
  *
  * One include resolves the concrete types for the current board from
- * `board_config.h` (`ROSETTE_WIZNET_CHIP`, `ROSETTE_SPI_INST`,
- * `ROSETTE_PIN_SPI_CS`), over the portable driver
+ * `board_config.h` (`ROSETTE_WIZNET_CHIP`, `ROSETTE_SPI_INST`) and the board's
+ * pin settings (`ROSETTE_PIN_SPI_CS`), over the portable driver
  * (ports/net/wiznet/) and the rp2 chip port's buses:
  *
  *     #include "wiznet_board_types.hpp"
@@ -62,7 +62,7 @@ using BoardChip = ROSETTE_WIZNET_CHIP;
 #if defined(ROSETTE_WIZNET_BUS_QSPI)
 using BoardBus = rosette::platform::Rp2QspiBus;
 
-/// Binds the QSPI pins named in `board_config.h` (single-lane driver for now).
+/// Binds the board's QSPI pins (single-lane driver for now).
 inline BoardBus make_board_bus() noexcept
 {
     return BoardBus{{
@@ -75,7 +75,7 @@ inline BoardBus make_board_bus() noexcept
 #else
 using BoardBus = rosette::platform::Rp2SpiBus;
 
-/// Binds the SPI instance and CS pin named in `board_config.h`.
+/// Binds the SPI instance named in `board_config.h` and the board's CS pin.
 inline BoardBus make_board_bus() noexcept
 {
     return BoardBus{ROSETTE_SPI_INST, ROSETTE_PIN_SPI_CS};

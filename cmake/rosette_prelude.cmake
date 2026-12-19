@@ -10,17 +10,30 @@
 #
 # Usage in a standalone top-level CMakeLists:
 #
-#   cmake_minimum_required(VERSION 3.20)
+#   cmake_minimum_required(VERSION 3.21)
 #   include(${ROSETTE_DIR}/cmake/rosette_prelude.cmake)
 #   project(my_firmware C CXX ASM)
 #   add_subdirectory(${ROSETTE_DIR} rosette)
+#   include(${ROSETTE_ROOT}/cmake/rmw_rosette_firmware.cmake)
 #   add_executable(my_firmware main.cpp)
-#   target_link_libraries(my_firmware PRIVATE rosette_agent)   # or rmw_rosette_firmware
+#   target_link_libraries(my_firmware PRIVATE rmw_rosette_firmware rosette_session rosette_bsp)
+#
+# The prelude reads the project's rosette_config.cmake (cmake/rosette_config.cmake)
+# and sets ROSETTE_ROOT in the including scope, for the modules a firmware
+# includes from its own directory.
 
 include_guard(GLOBAL)
 
+# A setting in rosette_config.cmake is a normal variable; declaring its cache
+# entry later must not remove it (CMP0126 NEW). include() scopes this to the
+# prelude and the files it reads.
+if(POLICY CMP0126)
+    cmake_policy(SET CMP0126 NEW)
+endif()
+
 set(ROSETTE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." CACHE INTERNAL
     "Rosette repository root")
+set(ROSETTE_ROOT "${ROSETTE_SOURCE_DIR}")
 
 # ------------------------------------------------------------
 # Board selection — pass -DROSETTE_BOARD=<name>:
@@ -41,8 +54,15 @@ set(ROSETTE_BOARD "${_rosette_default_board}" CACHE STRING
 set_property(CACHE ROSETTE_BOARD PROPERTY STRINGS
     posix w5100s-evb-pico w5100s-evb-pico2 w6100-evb-pico w6100-evb-pico2 w6300-evb-pico2)
 
+# The firmware project's rosette_config.cmake (cmake/rosette_config.cmake) may
+# pick the board, so it is read first, and its values are set again after the
+# board's so they win.
+include("${CMAKE_CURRENT_LIST_DIR}/rosette_config.cmake")
+rosette_config_load()
+
 include("${CMAKE_CURRENT_LIST_DIR}/boards.cmake")
 rosette_select_board(${ROSETTE_BOARD})
+rosette_config_apply()
 
 # The board's chip port may set up a cross toolchain, which must happen before
 # project(): ports/chip/<chip>/prelude.cmake, when it exists.

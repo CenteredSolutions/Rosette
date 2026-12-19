@@ -4,7 +4,8 @@
 # Build and run the host test suites, which need nothing but a C++ compiler
 # and CMake: tests/spec checks DDSI-RTPS statements by spec section
 # (TC-<AREA>-<section>-<seq>), tests/host checks the portable and port code
-# that has no spec section of its own. The sanitizers job runs the same suites,
+# that has no spec section of its own, and tests/config configures firmware
+# projects through their rosette_config.cmake. The sanitizers job runs the same suites,
 # plus the fuzz corpus replays, under AddressSanitizer and UndefinedBehaviorSanitizer
 # (cmake/rosette_sanitizers.cmake); an undefined-behavior finding fails the test.
 # The warnings job builds them with GCC and Clang, optimized, with every warning
@@ -27,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        suite: [spec, host]
+        suite: [spec, host, config]
     steps:
       - uses: actions/checkout@v4
 
