@@ -10,6 +10,9 @@
  * The on-chip W5100S RST line is active-low.
  *
  * Reference schematic: WIZnet W5100S-EVB-Pico2 v1.0
+ *
+ * The pins are settings in board.cmake, which a firmware's rosette_config.cmake
+ * can change (docs/configuration.md); rosette_bsp defines ROSETTE_PIN_* from them.
  */
 
 #pragma once
@@ -29,15 +32,6 @@
 // (matches the pico-sdk wiznet_w5100s_evb_pico2 board header).
 #define ROSETTE_SPI_INST           spi0
 
-#define ROSETTE_PIN_SPI_SCK        18   ///< SPI1 SCK
-#define ROSETTE_PIN_SPI_TX         19   ///< SPI1 TX (MOSI)
-#define ROSETTE_PIN_SPI_RX         16   ///< SPI1 RX (MISO)
-#define ROSETTE_PIN_SPI_CS         17   ///< W5100S /CS (active-low, GPIO-driven)
-
-// ── W5100S control lines ──────────────────────────────────────────────────────
-#define ROSETTE_PIN_W5100S_RST     20   ///< Active-low reset
-#define ROSETTE_PIN_WIZNET_INT     21   ///< Active-low interrupt (optional)
-
 // ── SPI clock speed ───────────────────────────────────────────────────────────
 // W5100S maximum SPI clock: 33.3 MHz.  Use 31.25 MHz (250/8) on RP2350.
 #define ROSETTE_SPI_BAUDRATE_HZ    (31250000u)
@@ -47,9 +41,6 @@
 // Hold for 2 ms to be safe; wait 150 ms after de-assert for PLL lock.
 #define ROSETTE_W5100S_RST_HOLD_MS   2u
 #define ROSETTE_W5100S_RST_WAIT_MS   150u
-
-// ── User LED ──────────────────────────────────────────────────────────────────
-#define ROSETTE_PIN_LED            25
 
 // ── MAC address ───────────────────────────────────────────────────────────────
 // WIZnet OUI: 00:08:DC.  The last 3 bytes should be set from the RP2350's
