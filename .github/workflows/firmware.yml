@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# Build every example firmware image for one board per CPU, linked against the
-# ROS 2 C client stack, so a source file missing from a firmware library list
+# Build every example firmware image, linked against the ROS 2 C client stack,
+# for one board per CPU and for the W6300 board, whose chip neither of those
+# carries, so a source file missing from a firmware library list
 # (cmake/rmw_rosette_firmware.cmake and its neighbors) fails here and not on a
 # developer's bench. port-stub links only the portable RTPS core; this job
 # links rmw_rosette, rcl and rclc as a board does.
@@ -37,6 +38,9 @@ jobs:
             board: w5100s-evb-pico
           - cpu: rp2350
             board: w5100s-evb-pico2
+          # The W6300 and its QSPI bus; the C stack is the RP2350 one above.
+          - cpu: rp2350
+            board: w6300-evb-pico2
     # The bootstrap builds the stack with colcon and the ROS 2 Python tools.
     container: ros:humble-ros-base
     defaults:
@@ -83,3 +87,45 @@ jobs:
 
       - name: Sizes
         run: arm-none-eabi-size build/firmware/examples/*/*.elf
+
+  # The FreeRTOS images of the examples that run under a scheduler, one board
+  # per CPU, on one core and on both (SMP), from the settings file a firmware
+  # project would use. These need no ROS 2 C stack, so the job builds from a
+  # clean checkout.
+  freertos:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [rp2040, rp2350]
+        cores: [1, 2]
+        include:
+          - cpu: rp2040
+            board: w5100s-evb-pico
+          - cpu: rp2350
+            board: w6100-evb-pico2
+    name: freertos (${{ matrix.cpu }}, ${{ matrix.cores }} core)
+    container: ros:humble-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Arm bare-metal toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+
+      - name: Configure
+        run: |
+          cmake -S . -B build/freertos -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
+                -DCMAKE_BUILD_TYPE=Release -DROSETTE_FREERTOS_CORES=${{ matrix.cores }} \
+                -DROSETTE_CONFIG="$PWD/examples/wiznet_udp_echo/rosette_config.freertos.cmake"
+
+      - name: Build
+        run: cmake --build build/freertos
+
+      - name: Sizes
+        run: arm-none-eabi-size build/freertos/*.elf build/freertos/examples/*/*.elf

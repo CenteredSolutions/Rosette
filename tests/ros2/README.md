@@ -81,13 +81,14 @@ ROSETTE_RMW=rmw_fastrtps_cpp tests/ros2/run_rmw_interop_loopback.sh
 ```
 
 Service correlation is not standardized across DDS vendors: Fast DDS carries
-it in inline QoS (the convention `rmw_rosette` follows), while
-`rmw_cyclonedds_cpp` prefixes a request header to the payload, so stock Cyclone
-and Fast DDS services do not interoperate either. Against a Cyclone peer, check
-topics only:
+it in inline QoS, while `rmw_cyclonedds_cpp` prefixes a request header to the
+payload, so stock Cyclone and Fast DDS services do not interoperate with each
+other. `rmw_rosette` picks the format for each remote participant from the
+vendor ID it announces in SPDP, so a full session, services included, passes
+against either:
 
 ```bash
-ROSETTE_PEER_RMW=rmw_cyclonedds_cpp ROSETTE_EXPECT_CALLS=0 tests/ros2/run_rmw_interop_loopback.sh
+ROSETTE_PEER_RMW=rmw_cyclonedds_cpp tests/ros2/run_rmw_interop_loopback.sh
 ```
 
 ## Participant table
