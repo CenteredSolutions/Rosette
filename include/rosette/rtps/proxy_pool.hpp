@@ -184,8 +184,15 @@ public:
      * @param[in] list The endpoint's list.
      * @return `true` when the list is below its cap and either below its
      *   floor, or a free proxy exists beyond those reserved for floors, or
-     *   the pool is below its budget. bind() can still refuse in the last
-     *   case, when the heap refuses a block.
+     *   the pool is below its budget and the heap has not refused a block
+     *   since a proxy was last released. bind() can still refuse in the last
+     *   case, when the heap refuses the next block.
+     *
+     * Verification:
+     * - Correct means: once the heap refuses a block, a list that would need
+     *   one may not bind while a list below its floor still may, until a
+     *   proxy is released or a later grow succeeds.
+     * - Covered by: TC-POOL-8.4.1.1-008.
      */
     bool may_bind(const ProxyList& list) const noexcept;
 
@@ -334,6 +341,7 @@ private:
     uint16_t budget_;
     ProxyIndex mask_;
     uint8_t shift_;
+    bool heap_refused_ = false;  ///< grow() failed and no proxy was released since.
 #else
     ProxyIndex* links_;
 #endif
