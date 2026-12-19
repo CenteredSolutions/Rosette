@@ -177,6 +177,29 @@ void test_mutex_cross_core() {
 }
 #endif
 
+#if defined(ROSETTE_OS_FREERTOS)
+/// Event: a signal from another task wakes a blocked wait promptly.
+void test_event_cross_task() {
+    pf::Event e;
+    const uint64_t t0 = pf::monotonic_us();
+    TaskHandle_t signaler = nullptr;
+    const BaseType_t created = xTaskCreate(
+        [](void* event) {
+            pf::sleep_ms(20);
+            static_cast<pf::Event*>(event)->signal();
+            vTaskSuspend(nullptr);
+        },
+        "signaler", configMINIMAL_STACK_SIZE * 2, &e, tskIDLE_PRIORITY + 1, &signaler);
+    const bool woke = created == pdPASS && e.wait_for(2000);
+    const uint64_t waited = pf::monotonic_us() - t0;
+    if (signaler != nullptr) {
+        vTaskDelete(signaler);
+    }
+
+    check(woke && waited < 500000u, "EventCrossTask", "another task's signal ends a blocking wait");
+}
+#endif
+
 /// WallClock: tracks the monotonic base plus the offset it was given.
 void test_wall_clock() {
     int64_t hint = 0;
@@ -213,6 +236,9 @@ int run_contract() {
     test_event_cross_core();
     test_mutex_cross_core();
 #endif
+#if defined(ROSETTE_OS_FREERTOS)
+    test_event_cross_task();
+#endif
     test_wall_clock();
     std::printf("platform contract: %s (%d failure%s)\n", g_failures ? "FAIL" : "PASS",
                 g_failures, g_failures == 1 ? "" : "s");
@@ -224,13 +250,33 @@ int run_contract() {
 #if defined(ROSETTE_CHIP_RP2)
 /// On a board the result goes to USB serial: wait for a terminal, run once,
 /// then repeat the run every few seconds so a late-attaching terminal sees it.
-int main() {
-    stdio_init_all();
-    for (int i = 0; i < 100 && !stdio_usb_connected(); ++i) sleep_ms(100);
+[[noreturn]] void report_forever() {
+    for (int i = 0; i < 100 && !stdio_usb_connected(); ++i) {
+        sleep_ms(100);
+    }
+
     for (;;) {
         run_contract();
         sleep_ms(5000);
     }
+}
+
+int main() {
+    stdio_init_all();
+#  if defined(ROSETTE_OS_FREERTOS)
+    // The contract runs on a task, as Rosette's own code does under FreeRTOS.
+    if (xTaskCreate([](void*) { report_forever(); }, "contract", 1024u, nullptr,
+                    tskIDLE_PRIORITY + 1, nullptr)
+        == pdPASS) {
+        vTaskStartScheduler();
+    }
+
+    std::printf("platform contract: FAIL (the scheduler did not start)\n");
+    for (;;) {
+    }
+#  else
+    report_forever();
+#  endif
 }
 #else
 int main() {
