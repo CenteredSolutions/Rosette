@@ -10,7 +10,8 @@
 #   cmake --build build-hw/pico2 --target rtps_chatter
 #   tools/pico_uf2_flash.py build-hw/pico2/examples/rtps_chatter/rtps_chatter.uf2 --monitor 60
 
-if(NOT ROSETTE_BOARD_ENABLE_WIZNET OR NOT ROSETTE_BOARD_ENABLE_PICO_SDK)
+# Bare metal only: main() runs the participant loop without a scheduler.
+if(NOT ROSETTE_BOARD_ENABLE_WIZNET OR NOT ROSETTE_BOARD_ENABLE_PICO_SDK OR ROSETTE_BOARD_ENABLE_FREERTOS)
     return()
 endif()
 

@@ -41,6 +41,13 @@ if(TARGET rmw_rosette_firmware)
   return()
 endif()
 
+# A firmware may include this file from its own directory, where a value from
+# its rosette_config.cmake is a normal variable that declaring the cache entry
+# below must not remove (CMP0126 NEW). include() scopes this to the file.
+if(POLICY CMP0126)
+  cmake_policy(SET CMP0126 NEW)
+endif()
+
 set(ROSETTE_ROS2_C_STACK_DIR "" CACHE PATH
     "Cross-built ROS 2 C client stack install prefix (micro-ROS workspace firmware/mcu_ws/install)")
 if(NOT ROSETTE_ROS2_C_STACK_DIR)
