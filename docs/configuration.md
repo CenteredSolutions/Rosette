@@ -184,6 +184,14 @@ Every table and pool `rmw_rosette` uses is sized from these.
 | `RMW_ROSETTE_POOL_PROFILE` | `firmware`, `host` | `firmware` | Buffer-pool layout: sized by role for a microcontroller, or large for a host |
 | `RMW_ROSETTE_HEAP_SAMPLES` | `ON`, `OFF` | `OFF` | Store samples above the largest pool block on the heap |
 | `RMW_ROSETTE_HEAP_BUDGET` | octets | 67108864 | Most octets heap-stored samples may hold at once, with `RMW_ROSETTE_HEAP_SAMPLES` |
+| `RMW_ROSETTE_GROW_TABLES` | `ON`, `OFF` | `OFF` | Discovery tables start with a small static block and take heap blocks as the graph grows, up to their limits, instead of holding every limit statically; needs a `malloc` that returns null when the heap runs out ([rmw_rosette/README.md](../rmw_rosette/README.md)) |
+
+With `RMW_ROSETTE_GROW_TABLES` on, a table that grows holds a whole number of
+blocks, so `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`,
+`RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS`, `RMW_ROSETTE_REMOTE_LOCATOR_LISTS`,
+`RMW_ROSETTE_MAX_REMOTE_ENDPOINTS`, `RMW_ROSETTE_MATCHED_READERS`, and
+`RMW_ROSETTE_MATCHED_WRITERS` round up to the next multiple of their table's
+block; the configure output names the block sizes.
 
 ## RTPS core
 
