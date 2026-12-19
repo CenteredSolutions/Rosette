@@ -27,9 +27,15 @@
  * is on exactly one of those lists, so one link per proxy serves both, and
  * taking a free proxy is O(1).
  *
+ * The links are one array of the whole budget, outside the blocks. Walking a
+ * list is a chain of link loads, each index read from the link before it, so
+ * a link must be one load away: through a block table the chain doubles in
+ * length, and a lookup over 300 proxies takes twice as long. Locating the
+ * proxy itself through its block is off that chain.
+ *
  * Growth is compiled in only where a build asks for it
  * (RTPS_PROXY_POOLS_GROW). Without it, as on firmware, a pool is one array and
- * a proxy's index is a plain array index. With it, an index is
+ * a proxy's index is a plain array index. With it, a proxy's index is
  * (block << shift) | slot: a pool that grows has power-of-two blocks, and a
  * pool of one block has a shift of 16, so every index decodes to block 0.
  *
@@ -283,24 +289,21 @@ public:
     uint16_t reserved() const noexcept { return reserved_; }
 
 protected:
-    /// Allocates the next block of a pool's storage and points its entries
-    /// of the block tables at it; false when the heap refuses.
+    /// Allocates the next block of a pool's proxies and points its entry of
+    /// the block table at it; false when the heap refuses.
     using GrowFn = bool (*)(ProxyPool& pool, uint16_t block) noexcept;
 
     /**
      * @brief Creates a pool with every proxy of its static block free and nothing reserved.
      *
-     * @param[in] first_links The static block's links, owned by the derived
-     *   storage, which outlives the pool.
-     * @param[in] link_blocks The links of each block, entry 0 the static
-     *   block's; null where RTPS_PROXY_POOLS_GROW is off.
+     * @param[in] links       One link for each proxy of the budget, owned by
+     *   the derived storage, which outlives the pool.
      * @param[in] per_block   Proxies in a block, 1 to 65,534; a power of two
      *   when `max_proxies` exceeds it.
      * @param[in] max_proxies Most proxies, a whole number of blocks.
      * @param[in] grow_fn     Adds a block; null when `max_proxies` equals `per_block`.
      */
-    ProxyPool(ProxyIndex* first_links, ProxyIndex* const* link_blocks, uint16_t per_block,
-              uint16_t max_proxies, GrowFn grow_fn) noexcept;
+    ProxyPool(ProxyIndex* links, uint16_t per_block, uint16_t max_proxies, GrowFn grow_fn) noexcept;
 
     ~ProxyPool() noexcept = default;
 
@@ -317,13 +320,7 @@ protected:
 
 private:
     /// @brief The link of proxy `index`.
-    ProxyIndex& link(ProxyIndex index) const noexcept {
-#if RTPS_PROXY_POOLS_GROW
-        return link_blocks_[index >> shift_][index & mask_];
-#else
-        return links_[index];
-#endif
-    }
+    ProxyIndex& link(ProxyIndex index) const noexcept { return links_[index]; }
 
     /// @brief Adds a block of free proxies; false at the budget or when the heap refuses.
     bool grow() noexcept;
@@ -334,16 +331,14 @@ private:
     /// @brief True when a proxy may be bound to `list` from the free proxies already allocated.
     bool fits(const ProxyList& list) const noexcept;
 
+    ProxyIndex* links_;
 #if RTPS_PROXY_POOLS_GROW
-    ProxyIndex* const* link_blocks_;
     GrowFn grow_;
     uint16_t block_;
     uint16_t budget_;
     ProxyIndex mask_;
     uint8_t shift_;
     bool heap_refused_ = false;  ///< grow() failed and no proxy was released since.
-#else
-    ProxyIndex* links_;
 #endif
     uint16_t capacity_;
     ProxyIndex free_head_ = kNoProxy;
@@ -443,15 +438,14 @@ protected:
      * @brief Creates a pool over storage owned by the derived class.
      *
      * @param[in] first        The static block's proxies, all unmatched.
-     * @param[in] first_links  The static block's links.
+     * @param[in] links        One link for each proxy of the budget.
      * @param[in] proxy_blocks The proxies of each block, entry 0 the static
      *   block's; null where RTPS_PROXY_POOLS_GROW is off.
-     * @param[in] link_blocks, per_block, max_proxies, grow_fn As ProxyPool().
+     * @param[in] per_block, max_proxies, grow_fn As ProxyPool().
      */
-    TypedProxyPool(Proxy* first, ProxyIndex* first_links, Proxy* const* proxy_blocks,
-                   ProxyIndex* const* link_blocks, uint16_t per_block, uint16_t max_proxies,
-                   GrowFn grow_fn) noexcept
-        : ProxyPool(first_links, link_blocks, per_block, max_proxies, grow_fn),
+    TypedProxyPool(Proxy* first, ProxyIndex* links, Proxy* const* proxy_blocks, uint16_t per_block,
+                   uint16_t max_proxies, GrowFn grow_fn) noexcept
+        : ProxyPool(links, per_block, max_proxies, grow_fn),
 #if RTPS_PROXY_POOLS_GROW
           proxy_blocks_(proxy_blocks) {
         (void)first;
@@ -480,13 +474,11 @@ struct ProxyPoolBlocks {
     static constexpr uint16_t kMaxBlocks = kBudget / kBlock;
 
     Proxy proxies[kBlock];
-    ProxyIndex links[kBlock];
+    ProxyIndex links[kBudget];
 #if RTPS_PROXY_POOLS_GROW
     Proxy* proxy_blocks[kMaxBlocks] = {proxies};
-    ProxyIndex* link_blocks[kMaxBlocks] = {links};
 #else
     static constexpr Proxy* const* proxy_blocks = nullptr;
-    static constexpr ProxyIndex* const* link_blocks = nullptr;
 #endif
 
     ProxyPoolBlocks() noexcept = default;
@@ -505,11 +497,9 @@ struct ProxyPoolBlocks {
         }
     }
 
-    /// @brief Allocates block `b` as one heap allocation, its kBlock proxies
-    /// then their links; false when the heap refuses.
+    /// @brief Allocates the kBlock proxies of block `b`; false when the heap refuses.
     bool add(uint16_t b) noexcept {
-        static_assert(alignof(ProxyIndex) <= alignof(Proxy), "links follow the proxies unpadded");
-        void* raw = std::malloc((sizeof(Proxy) + sizeof(ProxyIndex)) * kBlock);
+        void* raw = std::malloc(sizeof(Proxy) * kBlock);
         if (raw == nullptr) {
             return false;
         }
@@ -520,7 +510,6 @@ struct ProxyPoolBlocks {
         }
 
         proxy_blocks[b] = grown;
-        link_blocks[b] = reinterpret_cast<ProxyIndex*>(grown + kBlock);
         return true;
     }
 #endif
@@ -571,8 +560,8 @@ class ProxyPoolStorage : private detail::ProxyPoolBlocks<Proxy, kBlock, kBudget>
 
 public:
     ProxyPoolStorage() noexcept
-        : TypedProxyPool<Proxy>(this->proxies, this->links, this->proxy_blocks, this->link_blocks,
-                                kBlock, kBudget, grow_fn()) {}
+        : TypedProxyPool<Proxy>(this->proxies, this->links, this->proxy_blocks, kBlock, kBudget,
+                                grow_fn()) {}
 
 private:
     static constexpr typename TypedProxyPool<Proxy>::GrowFn grow_fn() noexcept {

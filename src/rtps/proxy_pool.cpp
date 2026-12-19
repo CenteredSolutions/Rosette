@@ -17,9 +17,9 @@
 namespace rosette::rtps {
 
 #if RTPS_PROXY_POOLS_GROW
-ProxyPool::ProxyPool(ProxyIndex* first_links, ProxyIndex* const* link_blocks, uint16_t per_block,
-                     uint16_t max_proxies, GrowFn grow_fn) noexcept
-    : link_blocks_(link_blocks),
+ProxyPool::ProxyPool(ProxyIndex* links, uint16_t per_block, uint16_t max_proxies,
+                     GrowFn grow_fn) noexcept
+    : links_(links),
       grow_(grow_fn),
       block_(per_block),
       budget_(max_proxies),
@@ -27,8 +27,6 @@ ProxyPool::ProxyPool(ProxyIndex* first_links, ProxyIndex* const* link_blocks, ui
       shift_(16u),
       capacity_(per_block),
       free_count_(per_block) {
-    (void)first_links;
-
     // A pool that grows decodes an index by its power-of-two block; one
     // block keeps a shift of 16, so every index lands in block 0.
     if (budget_ > block_) {
@@ -43,10 +41,9 @@ ProxyPool::ProxyPool(ProxyIndex* first_links, ProxyIndex* const* link_blocks, ui
     chain_free(0u, per_block);
 }
 #else
-ProxyPool::ProxyPool(ProxyIndex* first_links, ProxyIndex* const* link_blocks, uint16_t per_block,
-                     uint16_t max_proxies, GrowFn grow_fn) noexcept
-    : links_(first_links), capacity_(per_block), free_count_(per_block) {
-    (void)link_blocks;
+ProxyPool::ProxyPool(ProxyIndex* links, uint16_t per_block, uint16_t max_proxies,
+                     GrowFn grow_fn) noexcept
+    : links_(links), capacity_(per_block), free_count_(per_block) {
     (void)max_proxies;
     (void)grow_fn;
     chain_free(0u, per_block);

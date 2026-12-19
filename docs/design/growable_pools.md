@@ -147,7 +147,11 @@ freed memory. Block 0 is never freed.
 The proxy pools are fixed tables of their own kind: they already thread a
 free list through each proxy's 16-bit link (`shared_proxy_pools.md`), so
 allocation pops that list rather than scanning for the lowest free slot, and
-a grown block's proxies go on the list ahead of any free ones. Endpoint
+a grown block's proxies go on the list ahead of any free ones. The links are
+one array of the whole budget, outside the blocks: walking a list is a chain
+of link loads, each index read from the link before it, and a link reached
+through a block table makes that chain twice as long. Only the proxies grow
+in blocks, and finding one through its block is off the chain. Endpoint
 floors are reserved when the pool is built and when an endpoint asks for a
 larger one, and `reserve()` grows the pool, within its budget, until the
 floor fits. A reserved proxy lives in a block that is not freed while the
@@ -383,16 +387,17 @@ runs, without the `ros_discovery_info` endpoints:
 | Peers | Budget | Tables | RSS | Last proxy found | Write to every reader |
 |---:|---:|---|---:|---:|---:|
 | 5 | 128 | fixed | 640 KB | 0.013 µs | 0.71 µs |
-| 5 | 128 | grow | 400 KB | 0.021 µs | 0.72 µs |
+| 5 | 128 | grow | 400 KB | 0.016 µs | 0.72 µs |
 | 120 | 128 | fixed | 656 KB | 0.35 µs | 13.6 µs |
-| 120 | 128 | grow | 544 KB | 0.64 µs | 13.7 µs |
+| 120 | 128 | grow | 544 KB | 0.35 µs | 13.4 µs |
 | 300 | 320 | fixed | 1,136 KB | 0.88 µs | 33.4 µs |
-| 300 | 320 | grow | 768 KB | 1.66 µs | 35.0 µs |
+| 300 | 320 | grow | 784 KB | 0.88 µs | 34.3 µs |
 
-The decode nearly doubles a proxy lookup, yet a write costs at most 5% more,
-because building and sending the messages dominates it. A larger budget
-costs an idle growing context almost nothing: 385 KB static at 320
-participants against 383 KB at 128.
+A growing pool finds a proxy as fast as a fixed one, because its links are
+one array and only the proxies sit in blocks; with links in the blocks too,
+the last of 300 took 1.66 µs. A write costs at most 3% more, because building
+and sending the messages dominates it. A larger budget costs an idle growing
+context little: 394 KB static at 320 participants against 387 KB at 128.
 
 In a whole process the gain is reach rather than memory. An `rclpy` node in the
 Humble image, on a network of 300 Fast DDS participants that ignore each other,
