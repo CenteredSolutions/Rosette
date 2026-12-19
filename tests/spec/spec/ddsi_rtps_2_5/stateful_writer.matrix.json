@@ -259,9 +259,9 @@
       "section": "8.4.1.1",
       "page": 103,
       "normativity": "implementation-limit",
-      "statement": "A proxy pool holds a static block of RTPS_READER_PROXY_POOL_BLOCK (RTPS_WRITER_PROXY_POOL_BLOCK) proxies and grows a block at a time up to RTPS_READER_PROXY_POOL (RTPS_WRITER_PROXY_POOL): an endpoint that may borrow but finds every free proxy promised, or a floor larger than the unpromised proxies, grows the pool within its budget; a released proxy is bound again before the pool grows; a bound proxy keeps its address and index across growth.",
+      "statement": "A proxy pool holds a static block of RTPS_READER_PROXY_POOL_BLOCK (RTPS_WRITER_PROXY_POOL_BLOCK) proxies and grows a block at a time up to RTPS_READER_PROXY_POOL (RTPS_WRITER_PROXY_POOL): an endpoint that may borrow but finds every free proxy promised, or a floor larger than the unpromised proxies, grows the pool within its budget; a released proxy is bound again before the pool grows; a bound proxy keeps its address and index across growth. Once the heap refuses a block, an endpoint that needs one may not bind until a proxy is released, so a match waiting for the heap holds back no endpoint below its floor.",
       "status": "implemented",
-      "test_ids": ["TC-POOL-8.4.1.1-006", "TC-POOL-8.4.1.1-007"]
+      "test_ids": ["TC-POOL-8.4.1.1-006", "TC-POOL-8.4.1.1-007", "TC-POOL-8.4.1.1-008"]
     },
     {
       "id": "REQ-POOL-8.4.1.4-BIND-ORDER-AND-REUSE",

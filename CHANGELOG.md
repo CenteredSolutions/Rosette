@@ -81,6 +81,10 @@ version may change the public API.
 
 ### Fixed
 
+- Flash reads on the RP2350 work from an image booted out of a flash partition.
+  The boot ROM maps only that partition at the execute-in-place address, so
+  reading storage outside it bus-faulted; `rosette_platform_flash_read()` now
+  reads physical flash through the untranslated alias, like erase and write.
 - Every Fast DDS peer learns `rmw_rosette`'s node names. `rmw_rosette` kept 4
   endpoint locator lists, so it left the `ros_discovery_info` reader of every
   Fast DDS peer past the fourth unmatched; firmware now keeps one list per active

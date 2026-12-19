@@ -7,6 +7,9 @@
  *
  * No-RTOS poll-mode board — same WIZnet wiring as the RP2350 EVB; the RP2040
  * variant is the debugger-friendly one. See w5100s-evb-pico2 for the RP2350.
+ *
+ * The pins are settings in board.cmake, which a firmware's rosette_config.cmake
+ * can change (docs/configuration.md); rosette_bsp defines ROSETTE_PIN_* from them.
  */
 
 #pragma once
@@ -20,14 +23,7 @@
 
 // GPIO 16/17/18/19 are SPI0 RX/CSn/SCK/TX (matches the pico-sdk
 // wiznet_w5100s_evb_pico board header).
-#define ROSETTE_SPI_INST           spi0
-#define ROSETTE_PIN_SPI_SCK        18
-#define ROSETTE_PIN_SPI_TX         19
-#define ROSETTE_PIN_SPI_RX         16
-#define ROSETTE_PIN_SPI_CS         17
-
-#define ROSETTE_PIN_W5100S_RST     20
-#define ROSETTE_PIN_WIZNET_INT     21
+#define ROSETTE_SPI_INST spi0
 
 // RP2040 sys_clk is 125 MHz; SPI0 can achieve up to 62.5 MHz.
 // W5100S max is 33.3 MHz — use 31.25 MHz (125/4).
@@ -35,8 +31,6 @@
 
 #define ROSETTE_W5100S_RST_HOLD_MS   2u
 #define ROSETTE_W5100S_RST_WAIT_MS   150u
-
-#define ROSETTE_PIN_LED            25
 
 #define ROSETTE_MAC_ADDR_DEFAULT   { 0x00, 0x08, 0xDC, 0x00, 0x00, 0x02 }
 

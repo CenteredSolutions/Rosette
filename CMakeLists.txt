@@ -3,6 +3,13 @@
 
 cmake_minimum_required(VERSION 3.20)
 
+# A firmware project's rosette_config.cmake sets normal variables that this
+# tree's cache declarations must not remove on the first configure (CMP0126
+# NEW). Subdirectories inherit the setting.
+if(POLICY CMP0126)
+    cmake_policy(SET CMP0126 NEW)
+endif()
+
 # Board selection + toolchain setup — must run before project(). See the file
 # for the ROSETTE_BOARD values. A standalone example includes this same prelude.
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/rosette_prelude.cmake)
@@ -95,6 +102,19 @@ if(EXISTS ${ROSETTE_BOARD_DIR}/board_init.c)
         ${ROSETTE_INTERNAL_INCLUDE_DIRS}
     )
     target_link_libraries(rosette_bsp PUBLIC rosette_net)
+
+    # board.cmake (or rosette_config.cmake) owns the pins; board_config.h
+    # holds only what has no setting.
+    foreach(pin IN ITEMS SPI_SCK SPI_TX SPI_RX SPI_CS WIZNET_RST WIZNET_INT)
+        if(DEFINED ROSETTE_${pin})
+            target_compile_definitions(rosette_bsp PUBLIC ROSETTE_PIN_${pin}=${ROSETTE_${pin}})
+        endif()
+    endforeach()
+
+    if(DEFINED ROSETTE_LED_PIN)
+        target_compile_definitions(rosette_bsp PUBLIC ROSETTE_PIN_LED=${ROSETTE_LED_PIN})
+    endif()
+
     if(ROSETTE_BOARD_COMMON)
         include(boards/common/${ROSETTE_BOARD_COMMON}/bsp.cmake)
     endif()
@@ -189,3 +209,8 @@ if(ROSETTE_BOARD_COMMON STREQUAL "rp2_wiznet")
     message(STATUS "  WIZnet INT  : ${ROSETTE_WIZNET_INT}")
 endif()
 message(STATUS "")
+
+# Every name rosette_config.cmake sets must be a documented setting. The check
+# runs when the top-level directory is done, after a firmware project includes
+# rosette_rtps.cmake or rmw_rosette_firmware.cmake from its own directory.
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL rosette_config_check)

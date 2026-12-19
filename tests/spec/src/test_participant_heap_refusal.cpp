@@ -3,7 +3,7 @@
 
 /**
  * @file test_participant_heap_refusal.cpp
- * @brief TC-PART-8.5.3-031: a heap that refuses part of what an active peer needs.
+ * @brief TC-PART-8.5.3-031, TC-POOL-8.4.1.1-008: a heap that refuses a table's next block.
  *
  * An active peer takes a slot and a proxy in each of the four builtin SEDP
  * endpoints' pools, five tables that each take their own heap block. Here
@@ -14,6 +14,8 @@
  */
 
 #include "participant_test_support.hpp"
+
+#include "rosette/rtps/proxy_pool.hpp"
 
 #include <cstdlib>
 #include <memory>
@@ -177,6 +179,33 @@ bool tc_part_8_5_3_031(std::string& err) {
     return true;
 }
 
+// TC-POOL-8.4.1.1-008: once the heap refuses a block, a list that needs one
+// may not bind, so a match waiting for the heap does not hold back a list
+// below its floor; a released proxy lets the list ask the heap again.
+bool tc_pool_8_4_1_1_008(std::string& err) {
+    ProxyPoolStorage<int, 2, 8> pool;
+    CHECK(pool.reserve(2u), "two floors of 1 fill the static block of 2");
+
+    ProxyList busy{kNoProxy, 0u, 1u, 8u};
+    ProxyList quiet{kNoProxy, 0u, 1u, 8u};
+    CHECK(pool.bind(busy) != kNoProxy, "busy binds its floor from the static block");
+    CHECK(pool.may_bind(busy), "below the budget, busy may borrow from a block not yet grown");
+
+    g_blocks_granted = 0;
+    CHECK(pool.bind(busy) == kNoProxy, "the heap refuses the block busy would borrow from");
+    CHECK(!pool.may_bind(busy), "after the refusal, busy may not bind until room frees");
+    CHECK(pool.may_bind(quiet) && pool.bind(quiet) != kNoProxy,
+          "quiet, below its floor, still binds its reserved proxy");
+
+    g_blocks_granted = -1;
+    CHECK(!pool.may_bind(busy), "a heap with room again is asked only when a proxy frees");
+    CHECK(pool.release(quiet, quiet.head), "quiet releases its proxy");
+    CHECK(pool.may_bind(busy), "a released proxy ends the refusal");
+    CHECK(pool.bind(quiet) != kNoProxy && pool.bind(busy) != kNoProxy && pool.capacity() == 4u,
+          "quiet rebinds its floor and busy borrows from a newly grown block");
+    return true;
+}
+
 }  // namespace
 
 }  // namespace spec_test
@@ -188,6 +217,10 @@ int main(int argc, char** argv) {
          "every builtin SEDP endpoint it announced, and a peer there was no room for waits owed "
          "and is served once the heap has room.",
          spec_test::tc_part_8_5_3_031},
+        {"TC-POOL-8.4.1.1-008",
+         "§8.4.1.4, §8.4.7.4: after the heap refuses a block, a list that needs one may not "
+         "bind while a list below its floor still binds; a released proxy ends the refusal.",
+         spec_test::tc_pool_8_4_1_1_008},
     };
 
     return spec_test::run_standalone_tests(tests, sizeof(tests) / sizeof(tests[0]), argc, argv);
