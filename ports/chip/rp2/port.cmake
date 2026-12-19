@@ -12,6 +12,8 @@
 #   rp2_newlib_time.c             newlib clock_gettime() / _gettimeofday()
 #   nothrow_operator_new.cpp      `new (std::nothrow)` over malloc, beside the SDK's
 #                                 new_delete.cpp, so no image links the C++ unwinder
+#   PICO_MALLOC_PANIC=0           malloc returns null on an exhausted heap, as
+#                                 every Rosette allocation expects
 #   rp2_spi_bus.hpp, rp2_qspi_bus.hpp
 #                                 WIZnet register buses; this directory is on the
 #                                 include path for the board's composition
@@ -65,6 +67,14 @@ target_link_libraries(rosette_platform PUBLIC
 # an executable's own object always wins over libstdc++'s, however its static
 # libraries are ordered.
 target_sources(pico_cxx_options INTERFACE ${ROSETTE_PORT_DIR}/nothrow_operator_new.cpp)
+
+# A Rosette allocation (a table's next block, a socket from `new (std::nothrow)`)
+# checks for null and recovers: the table stays full and a peer waits. The SDK's
+# malloc wrapper panics on a null result instead, which would reset the board
+# mid-discovery. Without the panic, malloc reports an exhausted heap as null,
+# because the SDK's sbrk refuses to cross __StackLimit (unless a board sets
+# PICO_USE_OPTIMISTIC_SBRK, which Rosette's boards do not).
+target_compile_definitions(pico_malloc INTERFACE PICO_MALLOC_PANIC=0)
 
 set(ROSETTE_CHIP_STORAGE_SOURCES ${ROSETTE_PORT_DIR}/rp2_littlefs_region.cpp)
 set(ROSETTE_CHIP_TEST_LIBRARIES pico_multicore)

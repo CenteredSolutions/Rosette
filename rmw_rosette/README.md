@@ -122,6 +122,14 @@ Set it `ON` for a library built before its graph is known, such as a prebuilt
 microcontroller library. It also chooses a hosted build's default limits, so set
 it when a build directory is first configured.
 
+A table that grows calls `malloc` from the thread that runs the participant, so
+`ON` needs a `malloc` that is safe to call from that thread and returns null when
+the heap is exhausted: a refused block leaves the table full, and the peer or
+match it was for waits until room frees. The RP2 chip port builds the Pico SDK's
+`malloc` with `PICO_MALLOC_PANIC=0` for this, and glibc behaves this way; on
+another chip, check what its C library's `malloc` does. Budget the heap for the limits, since a table
+never gives a block back.
+
 ## Known gaps
 
 1. **Storage.** Flash access still lives in the Pico runtime files; it
