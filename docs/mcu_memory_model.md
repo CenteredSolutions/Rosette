@@ -540,6 +540,9 @@ prints the report every five seconds and answers it on UDP port 8:
 mem main-stack=2880/6144 c-heap=2728/8192
 ```
 
+On an i.MX RT link the linker also prints each region's fill
+(`--print-memory-usage`).
+
 **Heap in use now**: print `mallinfo().uordblks` periodically, as
 `rclc_chatter` does.
 

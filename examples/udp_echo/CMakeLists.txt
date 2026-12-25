@@ -14,6 +14,16 @@
 #   tools/pico_uf2_flash.py build-hw/w6100-pico/examples/udp_echo/udp_echo.uf2 --monitor 30
 #   tools/udp_echo_probe.py            # from a host on the same link
 #
+# SparkFun MicroMod Teensy with the Ethernet Function Board: the console is
+# MicroMod UART1 (TX1/RX1) at 115200, and the image loads through the Teensy
+# bootloader (press the main board's BOOT button when the loader waits):
+#
+#   cmake -S . -B build-hw/teensy-mm -DROSETTE_BOARD=micromod-teensy-w5500 \
+#         -DROSETTE_ENABLE_MICRO_ROS=OFF
+#   cmake --build build-hw/teensy-mm --target udp_echo
+#   teensy_loader_cli --mcu=TEENSY_MICROMOD -w -v \
+#       build-hw/teensy-mm/examples/udp_echo/udp_echo.hex
+#
 # -DUDP_ECHO_NTP_SERVER=<IPv4> names an NTP server the board asks before any
 # DHCP offers; the status reply's `clock` line shows the result.
 if(NOT TARGET rosette_bsp)

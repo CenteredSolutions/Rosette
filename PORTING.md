@@ -59,6 +59,7 @@ Three choices follow from this layout:
 | Zone | May include |
 |---|---|
 | `ports/chip/rp2/` | Pico SDK, `board_config.h` |
+| `ports/chip/imxrt/` | MCUXpresso SDK (with CMSIS), `board_config.h` |
 | `ports/chip/host/`, `ports/os/posix/`, `ports/net/posix/` | POSIX |
 | `ports/net/wiznet/` | nothing third-party (it only has a `port.cmake`) |
 | `ports/os/baremetal/` | nothing third-party: it is built on chip-layer hooks |

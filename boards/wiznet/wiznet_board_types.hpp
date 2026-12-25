@@ -9,7 +9,7 @@
  * `board_config.h` (`ROSETTE_WIZNET_CHIP`), over the portable driver
  * (ports/net/wiznet/) and the bus the selected chip port supplies in its
  * `wiznet_board_bus.hpp` (`BoardBus`, `make_board_bus()`; for example
- * ports/chip/rp2/):
+ * ports/chip/rp2/ and ports/chip/imxrt/):
  *
  *     #include "wiznet_board_types.hpp"
  *     namespace wiz = rosette::net::wiznet;

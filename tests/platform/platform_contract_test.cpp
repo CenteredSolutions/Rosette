@@ -29,6 +29,9 @@
 #  include "pico/multicore.h"
 #  include "pico/stdlib.h"
 #endif
+#if defined(ROSETTE_CHIP_IMXRT)
+#  include "board.h"
+#endif
 #if defined(ROSETTE_OS_FREERTOS)
 #  include "FreeRTOS.h"
 #  include "task.h"
@@ -358,6 +361,9 @@ int main() {
 /// waits block in the scheduler; the run repeats every few seconds so a
 /// terminal that opens the console late still sees a result.
 int main() {
+#  if defined(ROSETTE_CHIP_IMXRT)
+    board_init();
+#  endif
     xTaskCreate(
         [](void*) {
             for (;;) {
@@ -372,6 +378,9 @@ int main() {
 }
 #else
 int main() {
+#  if defined(ROSETTE_CHIP_IMXRT)
+    board_init();
+#  endif
     return run_contract() ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 #endif
