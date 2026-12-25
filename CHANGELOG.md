@@ -5,7 +5,7 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
 
 ### Added
 
@@ -50,9 +50,6 @@ version may change the public API.
   Fast DDS peer past the fourth unmatched; firmware now keeps one list per active
   peer (8, +336 B of RAM). On hosts, `ros2 node list` showed 28 of 60 peers with
   the firmware-sized limits and now shows all 60.
-
-### Fixed
-
 - Services and clients interoperate with stock `rmw_cyclonedds_cpp`, on firmware
   and on hosts. Cyclone DDS carries a request's identity in a header at the front
   of the payload, not in the DDS-RPC related sample identity, so `rmw_rosette`
