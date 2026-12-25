@@ -4,10 +4,8 @@
 """Runs udp_echo on the linux-tap board against the host's own network stack.
 
 Architecture:
-    The script re-executes itself in a new user and network namespace
-    (`unshare -Urn`), so it needs no root and touches no host interface.
-    There it creates the TAP device, starts the firmware image on it, and
-    acts as the rest of the network: the kernel answers ARP and neighbor
+    The image runs on a TAP device in a network namespace of its own
+    (tap_network.py), without root. The kernel answers ARP and neighbor
     discovery, and the script is the DHCP server and the IPv6 router.
 
     Checks, in order:
@@ -39,54 +37,18 @@ import re
 import socket
 import statistics
 import struct
-import subprocess
 import sys
 import threading
 import time
 
-TAP = "rosette0"
-HOST = "10.9.0.1"
+from tap_network import (HOST, LEASE, LEASE_SECONDS, TAP, Board, create_tap, enter_namespace, renewals,
+                         serve_dhcp, sh)
+
 # The board's receive ring holds 8 frames (ROSETTE_TAP_RX_BUFFERS); two are left for the ARP and
 # multicast frames the host sends on its own.
 BURST = 6
-LEASE = "10.9.0.50"
 PREFIX = "fd00:9::"
 SIZES = (1, 64, 512, 1024, 1472)
-LEASE_SECONDS = 120
-
-renewals: list[float] = []
-
-
-def sh(command: str) -> None:
-    """Runs a command that must succeed."""
-    subprocess.run(command.split(), check=True)
-
-
-def serve_dhcp() -> None:
-    """Answers every DISCOVER and REQUEST with one lease, naming an NTP server (option 42)."""
-    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, TAP.encode())
-    server.bind(("", 67))
-    host = socket.inet_aton(HOST)
-    while True:
-        request = server.recv(1500)
-        kind = request[request.index(b"\x35\x01", 240) + 2]
-        reply_kind = {1: 2, 3: 5}.get(kind)
-        if reply_kind is None:
-            continue
-
-        # A renewing client fills in its address (ciaddr, RFC 2131 section 4.3.2).
-        if kind == 3 and request[12:16] == socket.inet_aton(LEASE):
-            renewals.append(time.monotonic())
-
-        head = struct.pack("!BBBBIHH4s4s4s4s16s192x", 2, 1, 6, 0,
-                           struct.unpack("!I", request[4:8])[0], 0, 0x8000, bytes(4),
-                           socket.inet_aton(LEASE), host, bytes(4), request[28:44])
-        options = (b"\x63\x82\x53\x63" + bytes([53, 1, reply_kind]) + b"\x36\x04" + host
-                   + b"\x33\x04" + struct.pack("!I", LEASE_SECONDS)
-                   + b"\x01\x04\xff\xff\xff\x00" + b"\x03\x04" + host + b"\x2a\x04" + host + b"\xff")
-        server.sendto(head + options, ("255.255.255.255", 68))
 
 
 def advertise_router() -> None:
@@ -148,15 +110,15 @@ def check_burst(address: str) -> None:
     assert returned == 50 * BURST
 
 
-def check_link_loss(log: list[str]) -> None:
+def check_link_loss(board: Board) -> None:
     """Takes the link away until the board notices, then brings it back."""
     sh(f"ip link set {TAP} down")
-    del log[:]
-    wait_for(log, r"ipv4 (0\.0\.0\.0)", 12)
+    del board.log[:]
+    board.wait_for(r"ipv4 (0\.0\.0\.0)", 12)
     sh(f"ip link set {TAP} up")
     started = time.monotonic()
-    del log[:]
-    wait_for(log, rf"ipv4 ({re.escape(LEASE)})", 40)
+    del board.log[:]
+    board.wait_for(rf"ipv4 ({re.escape(LEASE)})", 40)
     print(f"PASS link loss: address back within {time.monotonic() - started:.0f} s")
     check_echo(LEASE)
 
@@ -187,64 +149,37 @@ def status(address: str) -> str:
     return s.recv(2048).decode()
 
 
-def wait_for(log: list[str], pattern: str, seconds: float) -> str:
-    """The first group of `pattern` once the board's log matches it."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        match = re.search(pattern, "".join(log))
-        if match:
-            return match.group(1)
-
-        time.sleep(0.05)
-
-    raise AssertionError(f"no '{pattern}' in {seconds} s; log:\n{''.join(log)}")
-
-
 def run(image: str, renewal: bool) -> None:
     """The whole test, inside the namespace."""
-    sh("ip link set lo up")
-    sh(f"ip tuntap add dev {TAP} mode tap")
-    sh(f"ip addr add {HOST}/24 dev {TAP}")
+    create_tap()
     sh(f"ip addr add 169.254.1.1/16 dev {TAP}")
-    sh(f"ip link set {TAP} up")
-    board = subprocess.Popen([image], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    log: list[str] = []
-    threading.Thread(target=lambda: log.extend(iter(board.stdout.readline, "")), daemon=True).start()
-    try:
-        link_local = wait_for(log, r"\[net\] address (169\.254\.\d+\.\d+)/16", 25)
-        v6_local = wait_for(log, r"IPv6 address (fe80:\S+)/64", 5)
-        wait_for(log, r"(udp/7 ipv4)", 5)
+    with Board(image) as board:
+        link_local = board.wait_for(r"\[net\] address (169\.254\.\d+\.\d+)/16", 25)
+        v6_local = board.wait_for(r"IPv6 address (fe80:\S+)/64", 5)
+        board.wait_for(r"(udp/7 ipv4)", 5)
         print(f"PASS link-local {link_local}")
         check_echo(link_local)
 
         threading.Thread(target=serve_dhcp, daemon=True).start()
         started = time.monotonic()
-        wait_for(log, rf"ipv4 ({re.escape(LEASE)})", 75)
+        board.wait_for(rf"ipv4 ({re.escape(LEASE)})", 75)
         print(f"PASS lease {time.monotonic() - started:.0f} s after the server appeared")
         advertise_router()
-        v6_global = wait_for(log, r"ipv6-global (fd00:9:\S+)", 12)
+        v6_global = board.wait_for(r"ipv6-global (fd00:9:\S+)", 12)
         print(f"PASS SLAAC {v6_global}")
         sh(f"ip addr add {PREFIX}1/64 dev {TAP} nodad")
         for address in (LEASE, f"{v6_local}%{TAP}", v6_global):
             check_echo(address)
 
         check_burst(LEASE)
-        check_link_loss(log)
+        check_link_loss(board)
         if renewal:
             check_renewal()
 
         print(status(LEASE))
-        assert board.poll() is None, "the board exited"
-    except BaseException:
-        print("".join(log))
-        raise
-    finally:
-        board.kill()
+        board.check_running()
 
 
 if __name__ == "__main__":
-    if os.environ.get("ROSETTE_TAP_NAMESPACE") is None:
-        os.environ["ROSETTE_TAP_NAMESPACE"] = "1"
-        os.execvp("unshare", ["unshare", "-Urn", sys.executable, *sys.argv])
-
+    enter_namespace()
     run(sys.argv[1], "--renewal" in sys.argv[2:])

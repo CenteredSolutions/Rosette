@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
+# SPDX-License-Identifier: Apache-2.0
+
+# Run firmware images on the lwIP port with no board: the linux-tap board is a
+# Linux process whose network is lwIP on a TAP device. udp_echo is checked
+# against the kernel's IP stack (addresses, DHCP, IPv6, bursts, link loss), and
+# rtps_chatter against stock Fast DDS and Cyclone DDS (multicast, discovery, and
+# reliable exchange). Both images are built with AddressSanitizer and
+# UndefinedBehaviorSanitizer, so a finding in lwIP or its port fails the job.
+name: lwip-tap
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to a pull request cancels that pull request's run in progress;
+# runs on main each get their own group and always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  lwip-tap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]
+    # The tests create a network namespace and a TAP device in it.
+    container:
+      image: ros:${{ matrix.distro }}-ros-base
+      options: --privileged
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y iproute2 iputils-ping ros-${{ matrix.distro }}-rmw-cyclonedds-cpp
+
+      - name: Build
+        run: |
+          cmake -S . -B build/tap -DROSETTE_BOARD=linux-tap -DROSETTE_ENABLE_MICRO_ROS=OFF -DROSETTE_SANITIZE=ON
+          cmake --build build/tap -j "$(nproc)" --target udp_echo rtps_chatter
+
+      - name: Echo against the Linux IP stack
+        run: tests/lwip_tap/run_lwip_tap.py build/tap/examples/udp_echo/udp_echo
+
+      - name: Chatter against stock ROS 2 middleware
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash
+          tests/lwip_tap/run_rtps_chatter_tap.py build/tap/examples/rtps_chatter/rtps_chatter \
+            rmw_fastrtps_cpp rmw_cyclonedds_cpp
