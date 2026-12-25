@@ -33,21 +33,22 @@ seconds; a number that grows is a leak in application code.
 
 ## Where the RAM goes
 
-Static RAM (`.bss`) of the two example firmwares, built with the default
-firmware capacity:
+Static RAM (`.bss`) of the two example firmwares, built for the
+`w5100s-evb-pico2` (Release) with the default firmware capacity, as
+`arm-none-eabi-size` reports them:
 
 | | `rtps_chatter` (RTPS core, direct) | `rclc_chatter` (rclc over `rmw_rosette`) |
 | --- | ---: | ---: |
-| Flash (`.text`) | 204,488 B | 285,236 B |
-| Static RAM (`.bss`) | **63,828 B** | **93,716 B** |
-| RTPS participant (all tables below) | 28,824 | 55,392 |
-|   writer slots | 4 × 1,048 | 7 × 1,048 + 4 × 648 |
-|   reader slots | 4 × 76 | 10 × 76 |
-|   `ReaderProxy` / `WriterProxy` pools | 2,640 + 2,128 | 7,232 + 5,296 |
-|   assembly pool (6 slots) | 824 | 824 |
-|   `EndpointMatchTable` | 9,760 | 15,616 |
-|   SEDP writer + reader | 4,048 + 2,632 | 4,784 + 2,632 |
-|   SPDP reader (peer table) | 1,532 | 7,516 |
+| Flash (`.text`) | 115,808 B | 187,072 B |
+| Static RAM (`.bss`) | **63,192 B** | **91,596 B** |
+| RTPS participant (all tables below) | 27,304 | 52,392 |
+|   writer slots | 4 × 716 | 7 × 716 + 4 × 444 |
+|   reader slots | 4 × 88 | 10 × 88 |
+|   `ReaderProxy` / `WriterProxy` pools | 2,640 + 2,384 | 7,232 + 5,936 |
+|   assembly pool (8 slots: datagram + large blocks) | 1,168 | 1,168 |
+|   `EndpointMatchTable` | 7,600 | 13,172 |
+|   SEDP writer + reader | 3,328 + 3,848 | 3,872 + 3,848 |
+|   SPDP reader (peer table) | 1,564 | 7,900 |
 | Buffer pool (`rosette::rtps::g_buf_pool`) | 27,980 | 27,980 |
 | Receive buffer (one datagram) | 1,472 | (inside the rmw context) |
 | rmw entity pools (context, publishers, subscriptions, ...) | – | ~8 KB beyond the participant |
@@ -81,7 +82,7 @@ RTPSParticipant ─────────────────────�
 │                                 endpoints as 16-byte records; match pairs
 ├── writer_storage_[RTPS_MAX_USER_WRITERS]   each slot holds one
 │       SharedPoolStatefulWriter<Depth>
-│         └── HistoryCache of Depth changes ────► BufRef into the pool
+│         └── HistoryCache of Depth CacheChanges ─► BufRef into the pool
 ├── reader_storage_[RTPS_MAX_USER_READERS]   each slot holds one
 │       SharedPoolStatefulReader (a FragmentAssembler view, no slots)
 ├── reader_proxies_   RTPS_READER_PROXY_POOL × ReaderProxy, bound by the
@@ -116,7 +117,7 @@ flash.
 
 **Writer slots come in two sizes.** A deep slot is
 `RTPS_PARTICIPANT_MAX_WRITER_BYTES` long, by default
-`sizeof(SharedPoolStatefulWriter<RTPS_DEEP_WRITER_DEPTH>)` (1,048 B at the
+`sizeof(SharedPoolStatefulWriter<RTPS_DEEP_WRITER_DEPTH>)` (716 B at the
 default depth of 8), and holds a writer of any depth up to
 `RTPS_DEEP_WRITER_DEPTH` (1 to 255; `RMW_ROSETTE_MAX_WRITER_DEPTH` in
 `rmw_rosette`). `RTPS_SHALLOW_WRITER_DEPTH` is at most that, so a shallow slot
@@ -133,9 +134,9 @@ each class stays within its count.
 `rmw_rosette` gives each service reply writer a shallow slot. A reply writer
 drops each reply once its client has it, so its history holds only the
 replies in flight, `RMW_ROSETTE_REPLY_DEPTH` (4) of them, whatever the
-service's QoS requests: a depth-4 reply writer takes 648 B where a deep slot
-takes 1,048 B. Every other writer takes a deep slot, where a depth-1 writer
-(352 B) still occupies 1,048 B.
+service's QoS requests: a depth-4 reply writer takes 444 B where a deep slot
+takes 716 B. Every other writer takes a deep slot, where a depth-1 writer
+(240 B) still occupies 716 B.
 
 ### Per-match state lives in shared pools
 
@@ -169,15 +170,15 @@ identically) at the firmware defaults:
 
 | Object | Size | Scales with |
 | --- | ---: | --- |
-| `HistoryChange` (one history entry) | 68 B | writer depth |
+| `HistoryChange` (one writer history entry) | 68 B | writer depth |
 | `ReaderProxy` (one matched remote reader) and its pool link | 80 + 2 B | `RTPS_READER_PROXY_POOL` |
-| `WriterProxy` (one matched remote writer) and its pool link | 64 + 2 B | `RTPS_WRITER_PROXY_POOL` |
-| `SharedPoolStatefulWriter<1>` / `<4>` / `<8>` | 240 / 444 / 716 B | depth × 68 + ~172 |
+| `WriterProxy` (one matched remote writer) and its pool link | 72 + 2 B | `RTPS_WRITER_PROXY_POOL` |
+| `SharedPoolStatefulWriter<1>` / `<4>` / `<8>` | 240 / 444 / 716 B | depth × 68 + 172 |
 | Writer slot | 716 B | `RTPS_PARTICIPANT_MAX_WRITER_BYTES` |
-| Reader slot (`SharedPoolStatefulReader`) | 76 B | `RTPS_MAX_USER_READERS` |
-| `AssemblySlot` (one fragmented sample in reassembly) | 136 B | `RTPS_ASSEMBLY_SLOTS` |
-| SEDP builtin reader (`BoundedStatefulReader<8>`: private proxies and 5 assembly slots) | 1,312 B | `RTPS_MAX_PEERS` |
-| `PeerEntry` (one known remote participant: identity, lease, one locator) | 68 B | `RTPS_MAX_KNOWN_PEERS` |
+| Reader slot (`SharedPoolStatefulReader`) | 88 B | `RTPS_MAX_USER_READERS` |
+| `AssemblySlot` (one fragmented sample in reassembly) | 144 B | `RTPS_ASSEMBLY_SLOTS` |
+| SEDP builtin reader (`BoundedStatefulReader<8>`: private proxies and 5 assembly slots) | 1,920 B | `RTPS_MAX_PEERS` |
+| `PeerEntry` (one known remote participant: identity, lease, one locator) | 72 B | `RTPS_MAX_KNOWN_PEERS` |
 | Active slot (`DiscoveredParticipant`: both ranked locator lists) | 120 B | `RTPS_MAX_PEERS` |
 | Remote origin (GUID prefix + locator list index) | 16 B | `RTPS_MAX_REMOTE_ORIGINS` (= peers) |
 | Remote locator list (endpoint locators other than its participant's defaults) | 52 B | `RTPS_MAX_REMOTE_LOCATOR_LISTS` (4) |
@@ -362,21 +363,22 @@ relationships, so an inconsistent set fails to compile.
 The cost per unit of the entity counts is the growth in `.bss` when one is
 added to the worked example's declared `rclc_chatter` (1 publisher,
 1 subscription) on the RP2350. It includes the entity's share of the proxy
-pools and match records at the default cap of 8, and the small pool blocks
-and local endpoint record that follow the larger of the writer and reader
-counts, which is why a publisher costs more than a subscription there.
+pools and match records at the default cap of 8. The buffer pool does not
+grow: its counts follow what the board holds at once, not how many
+endpoints it has. A publisher costs more than a subscription because its
+writer slot keeps a history and its reader proxies are the larger kind.
 
 | Knob | Firmware default | What it sizes | Cost per unit |
 | --- | ---: | --- | --- |
-| `RMW_ROSETTE_MAX_PUBLISHERS` | 4 | writer slot, 8 reader proxies, local endpoint and match records, SEDP history, publisher handle | 2,572 B |
-| `RMW_ROSETTE_MAX_SUBSCRIPTIONS` | 4 | reader slot, 8 writer proxies, match records, subscription handle with its `ChangeRing` | 936 B |
-| `RMW_ROSETTE_MAX_SERVICES` | 4 | one reply writer in a shallow slot **and** one reader, with their proxies, records, and handle | 3,148 B |
-| `RMW_ROSETTE_MAX_CLIENTS` | 2 | one writer and one reader, with their proxies, records, and handle | 3,420 B |
+| `RMW_ROSETTE_MAX_PUBLISHERS` | 4 | writer slot, 8 reader proxies, local endpoint and match records, SEDP history, publisher handle | 2,304 B |
+| `RMW_ROSETTE_MAX_SUBSCRIPTIONS` | 4 | reader slot, 8 writer proxies, match records, subscription handle with its `ChangeRing` | 1,168 B |
+| `RMW_ROSETTE_MAX_SERVICES` | 4 | one reply writer in a shallow slot **and** one reader, with their proxies, records, and handle | 3,008 B |
+| `RMW_ROSETTE_MAX_CLIENTS` | 2 | one writer and one reader, with their proxies, records, and handle | 3,280 B |
 | `RMW_ROSETTE_MAX_NODES` | 1 | node pool; multiplies the per-node entities below | |
-| `RMW_ROSETTE_PARAMETER_SERVICES_PER_NODE` | 0 | 6 for `rclc_parameter_server`, 0 without | 6 services per node (≈ 24 KB) |
+| `RMW_ROSETTE_PARAMETER_SERVICES_PER_NODE` | 0 | 6 for `rclc_parameter_server`, 0 without | 6 services per node (≈ 18 KB) |
 | `RMW_ROSETTE_BUILTIN_PUBLISHERS_PER_NODE` | 0 | `/rosout`, `/parameter_events` | 0 when rcl logging is off, as in the firmware C stack |
 | `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS` | 8 | active peers: active slot, SEDP reader and writer proxies, remote origins | ≈ 420 B |
-| `RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS` | 96 | known-peer records, active or parked (`PeerEntry`) | 68 B |
+| `RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS` | 96 | known-peer records, active or parked (`PeerEntry`) | 72 B |
 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | 64 | remote writer and reader records | 32 B (16 B in each table) |
 | `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS` | 8 | cap: the most remote readers one writer serves, or remote writers one reader hears; sizes the proxy pools when they are left empty | through the pools |
 | `RMW_ROSETTE_MATCHED_READERS` | empty: (writers − 1) × cap + remote participants | the `ReaderProxy` pool, shared by every writer | 82 B, plus a 36 B match record |
@@ -387,7 +389,7 @@ counts, which is why a publisher costs more than a subscription there.
 | `RMW_ROSETTE_MAX_WRITER_DEPTH` | 8 | deepest KEEP_LAST history a publisher keeps (1 to 255); deeper requests and KEEP_ALL run at this depth; sizes the deep writer slots | 68 B per history slot per deep writer |
 | `RMW_ROSETTE_REPLY_DEPTH` | 4 | replies each service holds until acknowledged (1 to `RMW_ROSETTE_MAX_WRITER_DEPTH`); a reply written while this many are unacknowledged displaces the oldest; sizes the shallow writer slots | 68 B per reply per service |
 | `RMW_ROSETTE_HELD_CHANGES` | 8 | changes the reliable subscriptions, services, and clients together hold behind a lost one, so each writer's changes are delivered in order | 104 B per slot, plus the block each held change pins |
-| `RMW_ROSETTE_READER_HELD_CHANGES` | 4 (host: `MAX_PENDING_CHANGES`) | most of those one reader holds, and how far past its next expected change it holds one; a reader hearing a KEEP_LAST writer that outpaces one change per round trip needs at least that writer's depth, or it refuses changes the writer evicts before repairing them | none |
+| `RMW_ROSETTE_READER_HELD_CHANGES` | 4 | most of those one reader holds, and how far past its next expected change it holds one | none |
 | `RMW_ROSETTE_MAX_PENDING_CHANGES` | 10 | `ChangeRing` depth ceiling per subscription, service, and client | 72 B per entry per entity, plus the blocks unread entries pin |
 | `RMW_ROSETTE_MAX_DATAGRAM_SIZE` | 1472 | receive buffer, datagram pool class, DATA_FRAG threshold | the datagram class × 6 blocks |
 | `RMW_ROSETTE_MAX_SAMPLE_SIZE` | 4096 | largest pool class: the biggest message sent or received | × `RMW_ROSETTE_LARGE_BUFFERS` |
@@ -488,15 +490,15 @@ cmake --build build-hw/pico2-lean --target rclc_chatter
 
 | | Default capacity | Declared capacity | Saved |
 | --- | ---: | ---: | ---: |
-| `.bss` total | 93,716 B | **60,292 B** | 33,424 B |
-| rmw context (participant, transport, rx buffer) | 57,560 | 24,880 | 32,680 |
+| `.bss` total | 91,596 B | **62,636 B** | 28,960 B |
+| rmw context (participant, transport, rx buffer) | 54,576 | 26,360 | 28,216 |
 | buffer pool | 27,980 | 27,980 | 0 |
 | subscription + publisher pools | 4,976 | 1,256 | 3,720 |
-| `.text` | 285,236 | 279,108 | 6,128 |
+| `.text` | 187,072 | 183,496 | 3,576 |
 
 The participant now has two writer slots (the publisher and
 `ros_discovery_info`), one reader slot, and proxy pools sized for them (16
-reader proxies, 8 writer proxies). The SPDP peer table, 7.5 KB for 96 known
+reader proxies, 8 writer proxies). The SPDP peer table, 7.9 KB for 96 known
 participants, is the largest part left; it is sized by the network, not the
 firmware. Nothing about the protocol changed.
 
