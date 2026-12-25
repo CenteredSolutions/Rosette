@@ -19,8 +19,7 @@
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 
-void board_init(void)
-{
+void board_init(void) {
     stdio_init_all();
 
     gpio_init(ROSETTE_PIN_WIZNET_RST);
@@ -44,8 +43,7 @@ void board_init(void)
     sleep_ms(ROSETTE_WIZNET_RST_WAIT_MS);
 }
 
-void board_get_mac_address(uint8_t mac[6])
-{
+void board_get_mac_address(uint8_t mac[6]) {
     pico_unique_board_id_t uid;
     pico_get_unique_board_id(&uid);
 
@@ -57,7 +55,6 @@ void board_get_mac_address(uint8_t mac[6])
     mac[5] = uid.id[7];
 }
 
-void board_set_led(bool on)
-{
+void board_set_led(bool on) {
     gpio_put(ROSETTE_PIN_LED, on ? 1 : 0);
 }

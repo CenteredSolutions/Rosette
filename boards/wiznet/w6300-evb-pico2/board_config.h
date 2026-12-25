@@ -22,33 +22,33 @@
 #pragma once
 
 // ── Processor ────────────────────────────────────────────────────────────────
-#define BOARD_IS_RP2350         1
-#define BOARD_IS_RP2040         0
+#define BOARD_IS_RP2350 1
+#define BOARD_IS_RP2040 0
 
 // ── WIZnet part ──────────────────────────────────────────────────────────────
-#define ROSETTE_WIZNET_CHIP        W6300
+#define ROSETTE_WIZNET_CHIP W6300
 
 // Select the QSPI bus (single-lane bit-bang for now); see wiznet_board_types.hpp.
-#define ROSETTE_WIZNET_BUS_QSPI    1
+#define ROSETTE_WIZNET_BUS_QSPI 1
 
 // Not used on this board (the QSPI bus is bit-banged), kept for code that
 // unconditionally references the symbol.
-#define ROSETTE_SPI_INST           spi0
-#define ROSETTE_SPI_BAUDRATE_HZ    (20000000u)
+#define ROSETTE_SPI_INST spi0
+#define ROSETTE_SPI_BAUDRATE_HZ (20000000u)
 
 // ── W6300 reset timing ──────────────────────────────────────────────────────
-#define ROSETTE_WIZNET_RST_HOLD_MS   2u
-#define ROSETTE_WIZNET_RST_WAIT_MS   150u
+#define ROSETTE_WIZNET_RST_HOLD_MS 2u
+#define ROSETTE_WIZNET_RST_WAIT_MS 150u
 
 // ── MAC address ─────────────────────────────────────────────────────────────
-#define ROSETTE_MAC_ADDR_DEFAULT   { 0x02, 0x08, 0xDC, 0x00, 0x00, 0x01 }
+#define ROSETTE_MAC_ADDR_DEFAULT {0x02, 0x08, 0xDC, 0x00, 0x00, 0x01}
 
 // ── Static IP (DHCP is the WiznetLink default) ──────────────────────────────
-#define ROSETTE_IP_ADDR            "192.168.1.200"
-#define ROSETTE_IP_MASK            "255.255.255.0"
-#define ROSETTE_IP_GW              "192.168.1.1"
-#define ROSETTE_IP_DNS             "8.8.8.8"
+#define ROSETTE_IP_ADDR "192.168.1.200"
+#define ROSETTE_IP_MASK "255.255.255.0"
+#define ROSETTE_IP_GW "192.168.1.1"
+#define ROSETTE_IP_DNS "8.8.8.8"
 
 // ── Persistent storage region (LittleFS) ────────────────────────────────────
-#define ROSETTE_STORAGE_FLASH_OFFSET  0x001C0000u
-#define ROSETTE_STORAGE_FLASH_SIZE    0x00040000u
+#define ROSETTE_STORAGE_FLASH_OFFSET 0x001C0000u
+#define ROSETTE_STORAGE_FLASH_SIZE 0x00040000u

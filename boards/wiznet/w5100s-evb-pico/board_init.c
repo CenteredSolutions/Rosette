@@ -15,21 +15,20 @@
 #include "board.h"
 #include "board_config.h"
 
-#include "hardware/spi.h"
 #include "hardware/gpio.h"
+#include "hardware/spi.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 
-void board_init(void)
-{
+void board_init(void) {
     stdio_init_all();
 
     spi_init(ROSETTE_SPI_INST, ROSETTE_SPI_BAUDRATE_HZ);
     spi_set_format(ROSETTE_SPI_INST, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
 
     gpio_set_function(ROSETTE_PIN_SPI_SCK, GPIO_FUNC_SPI);
-    gpio_set_function(ROSETTE_PIN_SPI_TX,  GPIO_FUNC_SPI);
-    gpio_set_function(ROSETTE_PIN_SPI_RX,  GPIO_FUNC_SPI);
+    gpio_set_function(ROSETTE_PIN_SPI_TX, GPIO_FUNC_SPI);
+    gpio_set_function(ROSETTE_PIN_SPI_RX, GPIO_FUNC_SPI);
 
     gpio_init(ROSETTE_PIN_SPI_CS);
     gpio_set_dir(ROSETTE_PIN_SPI_CS, GPIO_OUT);
@@ -56,8 +55,7 @@ void board_init(void)
     sleep_ms(ROSETTE_W5100S_RST_WAIT_MS);
 }
 
-void board_get_mac_address(uint8_t mac[6])
-{
+void board_get_mac_address(uint8_t mac[6]) {
     pico_unique_board_id_t uid;
     pico_get_unique_board_id(&uid);
 
@@ -70,7 +68,6 @@ void board_get_mac_address(uint8_t mac[6])
     mac[5] = uid.id[7];
 }
 
-void board_set_led(bool on)
-{
+void board_set_led(bool on) {
     gpio_put(ROSETTE_PIN_LED, on ? 1 : 0);
 }

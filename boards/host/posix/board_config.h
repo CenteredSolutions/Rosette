@@ -10,4 +10,4 @@
 
 #define BOARD_IS_RP2350 0
 #define BOARD_IS_RP2040 0
-#define BOARD_IS_POSIX  1
+#define BOARD_IS_POSIX 1
