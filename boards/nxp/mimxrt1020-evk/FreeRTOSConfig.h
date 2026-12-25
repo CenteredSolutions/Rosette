@@ -22,6 +22,10 @@
 
 #pragma once
 
+/* FreeRTOS+TCP's FreeRTOSIPConfigDefaults.h checks this name to confirm the
+ * kernel configuration was included first. */
+#define FREERTOS_CONFIG_H
+
 #if defined(__ASSEMBLER__) == 0
 #  include <stdint.h>
 extern uint32_t SystemCoreClock;

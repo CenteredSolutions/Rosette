@@ -3,19 +3,29 @@
 
 # NXP MIMXRT1020-EVK: an i.MX RT1021 with its own 10/100 ENET MAC, a
 # Microchip KSZ8081RNB PHY over RMII, 8 MiB of ISSI IS25LP064A QSPI NOR, and
-# 32 MiB of SDRAM (unused). The IP stack runs on the RT1021: lwIP
-# over the ENET.
+# 32 MiB of SDRAM (unused). The IP stack runs on the RT1021 over
+# the ENET: lwIP, or FreeRTOS+TCP with ROSETTE_NET_STACK=freertos_tcp.
 set(ROSETTE_CHIP      "imxrt"        PARENT_SCOPE)
 
 # lwIP runs on the task that makes the socket calls, so the board needs no
 # RTOS; ROSETTE_OS=freertos runs the same stack in a FreeRTOS task.
-if(NOT ROSETTE_OS)
-  set(ROSETTE_OS "baremetal" PARENT_SCOPE)
+# FreeRTOS+TCP is tasks of its own and needs the kernel.
+if(ROSETTE_NET_STACK STREQUAL "freertos_tcp")
+  set(ROSETTE_OS "freertos" PARENT_SCOPE)
+
+  # The ENET moves frames in the stack's own buffers. Four always sit in its
+  # receive ring, and a Fast DDS session peaks at 10 to 12 in use (14 in one
+  # session of eight, with no frame lost). 1,536 octets each, in the DTCM.
+  set(ROSETTE_FREERTOS_TCP_ZERO_COPY       ON PARENT_SCOPE)
+  set(ROSETTE_FREERTOS_TCP_NETWORK_BUFFERS 14 PARENT_SCOPE)
+else()
+  set(ROSETTE_NET_STACK "lwip" PARENT_SCOPE)
+  if(NOT ROSETTE_OS)
+    set(ROSETTE_OS "baremetal" PARENT_SCOPE)
+  endif()
 endif()
 
-set(ROSETTE_NET_STACK "lwip" PARENT_SCOPE)
-
-# The sockets' receive rings (20 KiB at the port's default 8;4;4;4) go in the
+# The sockets' receive rings (16 to 20 KiB at the ports' defaults) go in the
 # OCRAM: only the CPU touches them, so the cache is no obstacle, and the DTCM
 # stays for the ENET's buffers (ports/chip/imxrt/imxrt_ocram.ld).
 set(ROSETTE_NET_RX_RINGS_SECTION ".ocram.bss.rx_rings" PARENT_SCOPE)

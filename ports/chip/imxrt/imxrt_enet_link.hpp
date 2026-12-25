@@ -52,6 +52,9 @@ struct ImxrtEnetConfig {
     /// before auto-negotiation starts; null when the PHY needs none. Returns
     /// false to fail the device's initialise().
     bool (*configure_phy)(ImxrtEnetLink& link) = nullptr;
+    /// Whether a sent frame also signals the receive event, for a consumer whose one buffer pool
+    /// serves both directions and wants the buffer back at once (FreeRTOS+TCP).
+    bool signal_sent_frames = false;
 };
 
 /// What a device asks of the ENET beyond the board's settings.

@@ -99,12 +99,13 @@ jobs:
       matrix:
         cpu: [rp2040, rp2350]
         cores: [1, 2]
+        net: [wiznet, freertos_tcp]
         include:
           - cpu: rp2040
             board: w5100s-evb-pico
           - cpu: rp2350
             board: w6100-evb-pico2
-    name: freertos (${{ matrix.cpu }}, ${{ matrix.cores }} core)
+    name: freertos (${{ matrix.cpu }}, ${{ matrix.cores }} core, ${{ matrix.net }})
     container: ros:humble-ros-base
     defaults:
       run:
@@ -120,9 +121,11 @@ jobs:
 
       - name: Configure
         run: |
+          cp examples/udp_echo/rosette_config.freertos.cmake "$RUNNER_TEMP/rosette_config.cmake"
+          echo "set(ROSETTE_NET_STACK ${{ matrix.net }})" >> "$RUNNER_TEMP/rosette_config.cmake"
           cmake -S . -B build/freertos -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
                 -DCMAKE_BUILD_TYPE=Release -DROSETTE_FREERTOS_CORES=${{ matrix.cores }} \
-                -DROSETTE_CONFIG="$PWD/examples/udp_echo/rosette_config.freertos.cmake"
+                -DROSETTE_CONFIG="$RUNNER_TEMP/rosette_config.cmake"
 
       - name: Build
         run: cmake --build build/freertos

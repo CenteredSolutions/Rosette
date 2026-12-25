@@ -42,7 +42,8 @@ bool ImxrtEnetZeroCopyDevice::aligned(const uint8_t* data) const noexcept {
  * The receive descriptors already hold the consumer's buffers
  * (post_receive_buffer()), so fsl_enet is given the rings without data
  * buffers and leaves them alone. A received frame wakes the consumer; a sent
- * frame does not.
+ * frame does too with
+ * ImxrtEnetConfig::signal_sent_frames.
  *
  * @param[in] mac Station address for the MAC's address filter.
  * @return False until the consumer has filled the receive ring, or when the
@@ -76,6 +77,10 @@ bool ImxrtEnetZeroCopyDevice::initialise(const MacAddress& mac) noexcept {
 
     ImxrtEnetMode mode;
     mode.interrupts = kENET_RxFrameInterrupt;
+    if (link_.config().signal_sent_frames) {
+        mode.interrupts |= kENET_TxFrameInterrupt;
+    }
+
     mode.rx_accelerators = kENET_RxAccelisShift16Enabled;
     mode.tx_accelerators = kENET_TxAccelIsShift16Enabled;
     return link_.start(mac, buffers, mode) && link_.start_receiving();

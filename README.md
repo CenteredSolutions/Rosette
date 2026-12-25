@@ -267,7 +267,7 @@ specification. The Pico SDK board headers keep their BSD-3-Clause license.
 Firmware images also link dependencies under their own licenses: the Raspberry
 Pi Pico SDK and littlefs (BSD-3-Clause), the micro-ROS C client stack (`rcl`,
 `rclc`, Micro XRCE-DDS Client; Apache-2.0), lwIP
-(BSD-3-Clause) and the FreeRTOS kernel (MIT) on boards that use them. Whoever distributes a firmware
+(BSD-3-Clause) and the FreeRTOS kernel and FreeRTOS+TCP (MIT) on boards that use them. Whoever distributes a firmware
 image carries those notices with it.
 
 ## Development and intellectual property

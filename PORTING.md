@@ -20,7 +20,7 @@ ports/
   os/<name>/            Mutex, Event, sleep_ms: rosette_os_port.hpp (fixed name, see below)
     baremetal/  freertos/  posix/  stub/
   net/<name>/           adapters from an IP stack to rosette::net::SocketProvider
-    lwip/  posix/  wiznet/ (hardware sockets: adds DHCP, no adapter)
+    freertos_tcp/  lwip/  posix/  wiznet/ (hardware sockets: adds DHCP, no adapter)
   <axis>/<name>/port.cmake   adds the port to its CMake target; the directory's existence makes the name valid
   chip/<name>/prelude.cmake  optional: runs before project(), to set up a cross toolchain
 boards/
@@ -70,6 +70,7 @@ Three choices follow from this layout:
 | `ports/os/baremetal/` | nothing third-party: it is built on chip-layer hooks |
 | `ports/os/freertos/` | FreeRTOS kernel |
 | `ports/net/lwip/` | lwIP |
+| `ports/net/freertos_tcp/` | FreeRTOS kernel, FreeRTOS+TCP |
 | `boards/`, `tests/`, `examples/`, `tools/` | anything |
 | everything else | the C/C++ standard libraries, littlefs, ROS 2, Rosette's portable headers |
 | every zone | never the WIZnet ioLibrary |
@@ -136,3 +137,7 @@ fails there as a link error, not only as an include finding.
   implements the four hooks of `board_netif.hpp` over its driver, or over the lwIP netif its chip vendor ships.
   `boards/host/linux-tap` does it over a Linux TAP device, and `tests/lwip_tap/run_lwip_tap.py` tests the port there;
   the MIMXRT1020-EVK runs it on the i.MX RT1021 (docs/design/imxrt_enet_lwip.md).
+- **FreeRTOS+TCP** (`ports/net/freertos_tcp/`): needs `ROSETTE_OS=freertos`. A board implements the one hook of
+  `board_interface.hpp`. The MIMXRT1020-EVK does it over the ENET without a copy, and the WIZnet boards over the chip
+  in MACRAW mode, each with `ROSETTE_NET_STACK=freertos_tcp`. FreeRTOS+TCP has no IGMP or MLD, so the port sends its
+  own (`igmp.cpp`). On the EVK a 64-octet echo takes 350 to 420 us, against 195 to 232 us on lwIP.
