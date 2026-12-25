@@ -20,8 +20,9 @@
  * and reclaim transmit buffers in the interrupt, and an IP stack's pool
  * need not be usable from an interrupt. fsl_enet still brings
  * the MAC up, through ImxrtEnetLink, which also owns the PHY, the multicast
- * filter, and the interrupt. Only reception interrupts: the consumer collects
- * sent buffers when it next needs one.
+ * filter, and the interrupt. Only reception interrupts, and the consumer
+ * collects sent buffers when it next needs one, unless
+ * ImxrtEnetConfig::signal_sent_frames asks for the transmit interrupt too.
  *
  * Buffer layout: both directions run with the ENET's SHIFT16 accelerators,
  * so each frame starts two octets into a 64-octet-aligned region and the IP

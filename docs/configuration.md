@@ -65,7 +65,7 @@ board differently, such as with another OS port or rewired pins.
 | `ROSETTE_PORT_DIRS` | list of directories | empty | Directories laid out like `ports/`, searched after it, for a project's own ports |
 | `ROSETTE_CHIP` | `host`, `imxrt`, `rp2`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | Chip port (`ports/chip/`) |
 | `ROSETTE_OS` | `baremetal`, `freertos`, `posix`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | OS port (`ports/os/`) |
-| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `lwip`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
+| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `lwip`, `freertos_tcp`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
 | `ROSETTE_BOARD_COMMON` | `wiznet`, or empty | the board's | Vendor folder under `boards/` whose composition the board uses: `wiznet` on any board with a WIZnet chip |
 | `ROSETTE_PROCESSOR` | `HOST`, `IMXRT1021`, `IMXRT1062`, `RP2040`, `RP2350` | the board's | Processor, which picks the FreeRTOS kernel port and the micro-ROS toolchain |
 | `PICO_BOARD` | a Pico SDK board name | the board's | Pico SDK board header |
@@ -149,6 +149,18 @@ Read when `ROSETTE_NET_STACK` is `lwip`.
 | `ROSETTE_NET_RX_RINGS_KIB` | list of KiB per socket, such as `8;4;4;4` | empty: `8;4;4;4` | Receive memory of each socket ([mcu_memory_model.md](mcu_memory_model.md)) |
 | `ROSETTE_NET_RX_RINGS_SECTION` | linker input section, or empty | the board's, or empty: `.bss` | Where the receive memory goes |
 | `LWIP_PATH` | directory | empty: a pinned release is fetched | A local lwIP |
+
+## FreeRTOS+TCP network
+
+Read when `ROSETTE_NET_STACK` is `freertos_tcp`, which needs `ROSETTE_OS` to be `freertos`. The
+`ROSETTE_NET_RX_RINGS_KIB` (empty: `8;4;4`) and `ROSETTE_NET_RX_RINGS_SECTION` settings above
+apply here too.
+
+| Setting | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `ROSETTE_FREERTOS_TCP_NETWORK_BUFFERS` | integer ≥ 1 | the board's, or 10 | The stack's network buffers, 1,536 octets each, including those a zero-copy MAC keeps posted |
+| `ROSETTE_FREERTOS_TCP_ZERO_COPY` | `ON`, `OFF` | the board's, or `OFF` | The MAC moves frames in the stack's own buffers, which the board places |
+| `FREERTOS_TCP_PATH` | directory | empty: a pinned release is fetched | A local FreeRTOS+TCP |
 
 ## i.MX RT
 

@@ -6,7 +6,7 @@
 Architecture:
     Rosette runs on any combination of one chip port (rp2, host, ...), one OS
     port (baremetal, freertos, posix, ...), and one network port (a WIZnet
-    chip's hardware sockets, lwIP, POSIX sockets, ...). A board under
+    chip's hardware sockets, lwIP, FreeRTOS+TCP, POSIX sockets, ...). A board under
     boards/ names one of each. The code that touches a vendor SDK, an RTOS, or
     a host OS lives under ports/<axis>/<name>/; everything else in the tree is
     portable and reaches the port only through the contracts in
@@ -59,6 +59,9 @@ _FAMILIES = {
     "freertos_kernel": re.compile(
         r"^(FreeRTOS|task|semphr|queue|timers|event_groups|portmacro"
         r"|stream_buffer|message_buffer)\.h$"),
+    "freertos_tcp": re.compile(
+        r"^FreeRTOS_\w+\.h$"
+        r"|^(NetworkInterface|NetworkBufferManagement|pack_struct_start|pack_struct_end)\.h$"),
     "lwip": re.compile(r"^(lwip|netif|arch)/|^lwipopts\.h$"),
     "wiznet_iolib": re.compile(r"^(wizchip_conf|w5100s?|w5300|w5500|w6100|w6300|socket|dhcp|dns)\.h$"),
     "posix": re.compile(
@@ -87,6 +90,7 @@ _ZONES = (
     ("ports/os/freertos/", {"freertos_kernel"}, "ports/os/freertos/"),
     ("ports/os/posix/", {"posix"}, "ports/os/posix/"),
     ("ports/os/stub/", set(), "ports/os/stub/"),
+    ("ports/net/freertos_tcp/", {"freertos_kernel", "freertos_tcp"}, "ports/net/freertos_tcp/"),
     ("ports/net/lwip/", {"lwip"}, "ports/net/lwip/"),
     ("ports/net/posix/", {"posix"}, "ports/net/posix/"),
     ("ports/net/wiznet/", set(), "ports/net/wiznet/"),
