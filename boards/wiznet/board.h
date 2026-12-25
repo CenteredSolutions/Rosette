@@ -3,8 +3,8 @@
 
 /**
  * @file boards/wiznet/board.h
- * @brief Board bring-up entry points the WIZnet EVB-Pico boards share; each board_init.c implements
- * them.
+ * @brief Board bring-up entry points of every board with a WIZnet chip; each board_init.c
+ * implements them.
  */
 
 #pragma once
@@ -33,7 +33,7 @@ void board_init(void);
 void board_get_mac_address(uint8_t mac[6]);
 
 /**
- * @brief Drives the on-board user LED.
+ * @brief Drives the on-board user LED, where the board has one free of the chip's SPI pins.
  *
  * @param[in] on `true` to light the LED.
  */

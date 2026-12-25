@@ -24,7 +24,7 @@
 // ── WIZnet part ──────────────────────────────────────────────────────────────
 // Names the chip-trait struct (rosette::net::wiznet::<token>) that the
 // register-level driver builds against; see
-// boards/common/rp2_wiznet/wiznet_board_types.hpp.
+// boards/wiznet/wiznet_board_types.hpp.
 #define ROSETTE_WIZNET_CHIP W5100S
 
 // ── SPI peripheral ───────────────────────────────────────────────────────────
@@ -48,7 +48,7 @@
 // This default is used only as a fallback if the unique ID cannot be read.
 #define ROSETTE_MAC_ADDR_DEFAULT {0x02, 0x08, 0xDC, 0x00, 0x00, 0x01}
 
-// ── FreeRTOS+TCP static IP (change or enable DHCP via FreeRTOSIPConfig.h) ────
+// ── Static IP ───────────────────────────────────────────────────────────────
 #define ROSETTE_IP_ADDR "192.168.1.200"
 #define ROSETTE_IP_MASK "255.255.255.0"
 #define ROSETTE_IP_GW "192.168.1.1"

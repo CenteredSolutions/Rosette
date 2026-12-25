@@ -26,8 +26,9 @@ ports/
 boards/
   <vendor>/<board>/     board.cmake (ROSETTE_CHIP / ROSETTE_OS / ROSETTE_NET_STACK, ROSETTE_BOARD_COMMON, pins),
                         board_config.h, board_init.c
-  common/rp2_wiznet/    composition shared by the WIZnet EVB-Pico boards: bus choice, driver types, board network
-  common/freertos/      FreeRTOSConfig.h
+  <vendor>/             what that vendor's boards share
+  wiznet/               also what every board with a WIZnet chip shares, whoever makes the board: board.h, driver types over
+                        the chip port's bus, the board network (bsp.cmake; ROSETTE_BOARD_COMMON=wiznet)
 include/rosette/, src/  portable only
 ```
 
@@ -87,7 +88,7 @@ Three choices follow from this layout:
 | chip | `__atomic_*` helpers (`fetch_add`, `exchange`, `compare_exchange`, ...) on a core without atomic instructions | the RTPS buffer pool's `std::atomic` counts call them on Cortex-M0+; the Pico SDK's `pico_atomic` supplies them on the RP2040, `ports/chip/stub/stub_atomic.c` shows the set |
 | os | `rosette_os_port.hpp`: `Mutex`, `Event` (with `signal_from_isr`), `sleep_ms` | one per `ports/os/<name>/` |
 | net | `rosette::net::SocketProvider`, `AddressProvider`, `Interface` | |
-| net | `rosette/net/board_network.hpp`: `bring_up_board_network`, `poll_board_network`, `board_socket_provider`, `board_ipv4_address`, `board_network_watch`, ... | each network port (`ports/net/posix/`) or board composition (`boards/common/rp2_wiznet/`) implements it; `rmw_rosette/src/network_port.cpp` forwards to it |
+| net | `rosette/net/board_network.hpp`: `bring_up_board_network`, `poll_board_network`, `board_socket_provider`, `board_ipv4_address`, `board_network_watch`, ... | each network port (`ports/net/posix/`) or board composition (`boards/wiznet/`) implements it; `rmw_rosette/src/network_port.cpp` forwards to it |
 
 ### What an application includes
 

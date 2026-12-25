@@ -9,9 +9,9 @@
 #
 #   ROSETTE_CHIP, ROSETTE_OS, ROSETTE_NET_STACK
 #                         the ports (ports/chip/, ports/os/, ports/net/)
-#   ROSETTE_BOARD_COMMON  optional: a composition under boards/common/ that the
-#                         board shares with others; its bsp.cmake adds to the
-#                         rosette_bsp target
+#   ROSETTE_BOARD_COMMON  optional: a vendor folder under boards/ whose
+#                         bsp.cmake adds to the rosette_bsp target: wiznet, for
+#                         a board of any vendor with a WIZnet chip
 #   ROSETTE_PROCESSOR, pins, and whatever its chip port's prelude reads
 #                         (PICO_BOARD for rp2)
 #
