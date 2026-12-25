@@ -3,7 +3,8 @@
 
 /**
  * @file examples/rclc_chatter/main.cpp
- * @brief Stock rclc talker/listener on a WIZnet board over rmw_rosette, under a session supervisor.
+ * @brief Stock rclc talker/listener on any board with a network, over rmw_rosette, under a
+ *        session supervisor.
  *
  * The firmware is an ordinary rclc application: rcl, rclc and the message
  * type supports are the stock C client libraries, and rmw_rosette is the
@@ -13,7 +14,8 @@
  *
  *   - publishes "hello from rclc #N" on /rosette/chatter every second (timer);
  *   - prints every std_msgs/String received on /rosette/command;
- *   - prints the heap in use every five seconds.
+ *   - prints the heap in use, the network buffers and the platform's memory
+ *     use every five seconds.
  *
  * The rcl objects are built in create_session() and finalized in
  * destroy_session(), and a `rosette::ros::SessionSupervisor` decides when:
@@ -21,6 +23,10 @@
  * recreates it when that address moves (a DHCP lease replacing link-local,
  * a new lease after an address conflict), so the participant always
  * advertises the address peers can reach.
+ *
+ * The application runs where the OS needs it (platform::run_main_task()):
+ * straight from main() on bare metal, and as a task under FreeRTOS, where
+ * network bring-up sleeps while it waits for an address.
  *
  * From a PC in domain 0 with stock Fast DDS (no configuration):
  *   ros2 topic echo /rosette/chatter std_msgs/msg/String
@@ -48,10 +54,9 @@
 
 #include "board.h"
 #include "rosette/net/board_network.hpp"
+#include "rosette/platform/memory_report.hpp"
 #include "rosette/platform/platform.hpp"
 #include "rosette/ros/session_supervisor.hpp"
-
-#include "pico/stdlib.h"
 
 namespace {
 
@@ -62,6 +67,7 @@ namespace ros = rosette::ros;
 constexpr uint64_t kPublishPeriodNs = RCL_MS_TO_NS(1000);
 constexpr uint32_t kReportPeriodMs = 5000u;
 constexpr int64_t kSpinTimeoutNs = RCL_MS_TO_NS(100);
+constexpr size_t kMemoryTextBytes = 512u;
 
 rcl_allocator_t g_allocator;
 rclc_support_t g_support;
@@ -182,7 +188,14 @@ void destroy_session() {
     rcl_reset_error();
 }
 
-/// @brief Prints the traffic counters, the heap in use, and the session count.
+/**
+ * @brief Prints the traffic counters, the heap in use, the session count, and
+ *        the network buffers' and the platform's memory use.
+ *
+ * The buffer and memory lines appear only where the board measures them
+ * (the i.MX RT's stacks and heaps, a shared network-buffer pool); a WIZnet
+ * board has neither.
+ */
 void report(const ros::SessionSupervisor& session) {
     const struct mallinfo heap = mallinfo();
     std::printf(
@@ -192,17 +205,32 @@ void report(const ros::SessionSupervisor& session) {
         session.state() == ros::SessionState::running ? "" : " (down)",
         static_cast<unsigned long>(g_published), static_cast<unsigned long>(g_commands_received),
         heap.uordblks, static_cast<unsigned long>(net::board_send_timeouts()));
-}
 
-}  // namespace
-
-int main() {
-    board_init();
-    // Hold the boot log until a terminal attaches (up to 10 s).
-    for (int i = 0; i < 100 && !stdio_usb_connected(); ++i) {
-        sleep_ms(100);
+    const net::NetworkBufferUse buffers = net::board_network_buffer_use();
+    if (buffers.count > 0u) {
+        std::printf("[rclc] netbuf=%lu/%lu rx-drops=%lu\n",
+                    static_cast<unsigned long>(buffers.peak),
+                    static_cast<unsigned long>(buffers.count),
+                    static_cast<unsigned long>(buffers.receive_drops));
     }
 
+    char text[kMemoryTextBytes];
+    if (pf::format_memory_report(text, sizeof(text)) > 0u) {
+        std::printf("[rclc] %s", text);
+    }
+}
+
+/**
+ * @brief The application: brings the network up, then runs the rclc session under its
+ *        supervisor for ever.
+ *
+ * Runs from platform::run_main_task(): on a bare-metal board straight from
+ * main(), under FreeRTOS as a task once the scheduler runs. The supervisor
+ * creates the session once the board holds an address and rebuilds it when
+ * the address moves; between steps the executor spins.
+ */
+void run_rclc() {
+    pf::sleep_ms(1500u);  // give a USB console time to enumerate
     std::printf("[rclc] rclc chatter over rmw_rosette\n");
 
     // Messages own fixed buffers; nothing is allocated per message.
@@ -232,4 +260,12 @@ int main() {
             report(session);
         }
     }
+}
+
+}  // namespace
+
+int main() {
+    board_init();
+    pf::run_main_task(&run_rclc);
+    return 0;
 }

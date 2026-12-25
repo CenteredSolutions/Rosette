@@ -12,8 +12,7 @@
  * and carries raw Ethernet frames, so a software IP stack on the
  * microcontroller can drive it. This header provides that MAC through the
  * neutral contract in rosette/net/mac.hpp; it depends on no IP stack and no
- * RTOS, and an IP-stack port (ports/net/freertos_tcp) consumes it through that
- * contract alone.
+ * RTOS.
  */
 
 #include <cstddef>
@@ -144,6 +143,15 @@ public:
         status.link_up = device_.is_link_up();
         return status;
     }
+
+    /// @brief The chip has no receive interrupt of its own: the board attaches its INT pin.
+    bool set_receive_event(rosette::platform::Event*) noexcept override { return false; }
+
+    /// @brief No-op: socket 0 in MACRAW mode passes every multicast frame to the host.
+    void add_multicast(const MacAddress&) noexcept override {}
+
+    /// @brief No-op: socket 0 in MACRAW mode passes every multicast frame to the host.
+    void remove_multicast(const MacAddress&) noexcept override {}
 
 private:
     Bus bus_;
