@@ -40,6 +40,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 
 from tap_network import LEASE, TAP, Board, create_tap, enter_namespace, serve_dhcp, sh
@@ -96,7 +97,10 @@ def run(image: str, rmws: list[str]) -> None:
     create_tap()
     sh(f"ip route add 224.0.0.0/4 dev {TAP}")
     threading.Thread(target=serve_dhcp, daemon=True).start()
-    with Board(image) as board:
+    with tempfile.TemporaryDirectory() as ros_logs, Board(image) as board:
+        # The home directory may belong to a user the namespace does not map, as in
+        # a GitHub job container, and then rclpy cannot create ~/.ros/log.
+        os.environ["ROS_LOG_DIR"] = ros_logs
         board.wait_for(rf"participant up: SPDP ({re.escape(LEASE)})", 30)
         check_multicast(board)
         for rmw in rmws:
