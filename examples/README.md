@@ -30,6 +30,7 @@ settings that every board example shares (addresses, domain, ports) are in
 | `w6100-evb-pico` | runs | builds | runs, with the RP2040 C client stack |
 | `w6100-evb-pico2` | builds | builds | builds |
 | `w6300-evb-pico2` | builds | builds | builds |
+| `micromod-teensy-w5500` | builds (IPv4 only) | builds | – |
 
 "Runs" means verified on the board against stock ROS 2 (or, for the echo, a
 Linux host); "builds" means the image links and has not been run.

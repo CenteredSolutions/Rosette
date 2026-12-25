@@ -95,9 +95,11 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `udp_echo`, `rclc_chatter`, `led_files` |
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
+| `micromod-teensy-w5500` | i.MX RT1062 | W5500 | SPI | | – |
 
-Every board builds every firmware example and runs bare metal. Every board
-also builds `udp_echo` on FreeRTOS, with one settings line
+Every RP2040 and RP2350 board builds every firmware example and runs bare
+metal. The Teensy builds `udp_echo` and `rtps_chatter`. Every RP2 board also
+builds `udp_echo` on FreeRTOS, with one settings line
 ([configuration](docs/configuration.md#freertos)); the FreeRTOS images have
 not been run on these boards. "Verified on
 hardware" names the examples run on the board against stock ROS 2, or for

@@ -9,6 +9,7 @@ version may change the public API.
 
 ### Added
 
+- NXP i.MX RT chips, on the SparkFun MicroMod Teensy with a WIZnet W5500.
 - `platform::run_main_task()`, which starts an application's main loop on bare metal
   or as a FreeRTOS task. `examples/udp_echo` (formerly `wiznet_udp_echo`),
   `rtps_chatter`, and `rclc_chatter` use it and build for any board with a network.

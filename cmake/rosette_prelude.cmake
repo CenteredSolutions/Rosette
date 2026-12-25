@@ -60,6 +60,8 @@ set(ROSETTE_ROOT "${ROSETTE_SOURCE_DIR}")
 #   w6100-evb-pico    WIZnet W6100-EVB-Pico    (RP2040)
 #   w6100-evb-pico2   WIZnet W6100-EVB-Pico2   (RP2350)
 #   w6300-evb-pico2   WIZnet W6300-EVB-Pico2   (RP2350, QSPI single-lane — provisional)
+#   micromod-teensy-w5500
+#                     SparkFun MicroMod Teensy + Ethernet Function Board (i.MX RT1062, W5500)
 # ------------------------------------------------------------
 set(_rosette_default_board "w5100s-evb-pico2")
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
@@ -67,9 +69,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
 endif()
 
 set(ROSETTE_BOARD "${_rosette_default_board}" CACHE STRING
-    "Target board: posix | w5100s-evb-pico | w5100s-evb-pico2 | w6100-evb-pico | w6100-evb-pico2 | w6300-evb-pico2")
+    "Target board: posix | w5100s-evb-pico | w5100s-evb-pico2 | w6100-evb-pico | w6100-evb-pico2 | w6300-evb-pico2 | micromod-teensy-w5500")
 set_property(CACHE ROSETTE_BOARD PROPERTY STRINGS
-    posix w5100s-evb-pico w5100s-evb-pico2 w6100-evb-pico w6100-evb-pico2 w6300-evb-pico2)
+    posix w5100s-evb-pico w5100s-evb-pico2 w6100-evb-pico w6100-evb-pico2 w6300-evb-pico2
+    micromod-teensy-w5500)
 
 # The firmware project's rosette_config.cmake (cmake/rosette_config.cmake) may
 # pick the board, so it is read first, and its values are set again after the
