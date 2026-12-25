@@ -9,7 +9,7 @@
  * discovery, SEDP endpoint announcements, and reliable std_msgs/String
  * exchange with any stock middleware on the LAN, with no agent. It runs the
  * Rosette RTPS core on the board's socket provider: a WIZnet chip's hardware
- * UDP sockets. Every datagram
+ * UDP sockets or lwIP over the MIMXRT1020-EVK's ENET. Every datagram
  * stays within ROSETTE_RTPS_MAX_DATAGRAM_SIZE (1472 octets, an Ethernet MTU).
  *
  *   - publishes "hello from rosette #N" on /rosette/chatter every second;

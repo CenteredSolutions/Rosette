@@ -62,7 +62,7 @@ enum class SocketError : int {
     /// multicast group, a membership change after bind() on hardware that fixes membership
     /// then, or sending or receiving on a hardware socket with no buffer in that direction.
     not_supported = -95,
-    /// The network stack had no buffer for the datagram (ENOBUFS, ENOSPC), or a FreeRTOS+TCP
+    /// The network stack had no buffer for the datagram (ENOBUFS, ENOSPC), or an lwIP
     /// socket that already holds its one multicast group was asked to join another.
     no_buffer_space = -105,
     /// The network stack reports its interface down (ENETDOWN).
@@ -172,7 +172,7 @@ make_multicast_membership_v6(const std::array<uint8_t, 16>& group,
  *
  * Rosette's RTPS transport and its DHCP and SNTP clients reach the network
  * only through this interface, so each runs unchanged on POSIX sockets,
- * FreeRTOS+TCP, and WIZnet hardware sockets. A socket comes from
+ * lwIP, and WIZnet hardware sockets. A socket comes from
  * SocketProvider::open(); multicast membership and receive buffering are set
  * before bind(), then send_to() and recv_from() move datagrams until close().
  *
@@ -224,12 +224,12 @@ public:
      * @return 0 when the socket holds the group; -1 with last_error() set otherwise.
      *
      * Errors:
-     * - `closed`: the socket was closed (POSIX, FreeRTOS+TCP).
+     * - `closed`: the socket was closed (POSIX, lwIP).
      * - `invalid_argument`: the group is outside 224.0.0.0/4, or the socket is already bound
      *   (WIZnet); or the kernel rejected the request as EINVAL (POSIX).
      * - `not_supported`: the backend does not handle the group's address family (WIZnet: any
      *   but IPv4), or the socket already holds a different group (WIZnet).
-     * - `no_buffer_space`: the socket already holds a different group (FreeRTOS+TCP), or the
+     * - `no_buffer_space`: the socket already holds a different group (lwIP), or the
      *   kernel had no memory for the membership (POSIX, ENOBUFS).
      * - `io`: the network stack refused the join.
      *
@@ -251,7 +251,7 @@ public:
      *
      * Errors:
      * - `closed`: the socket was closed (POSIX).
-     * - `invalid_argument`: the socket does not hold `membership` (WIZnet, FreeRTOS+TCP); or
+     * - `invalid_argument`: the socket does not hold `membership` (WIZnet, lwIP); or
      *   the kernel rejected the request as EINVAL (POSIX).
      * - `not_supported`: the socket is already bound (WIZnet), or the backend does not handle
      *   the group's address family (POSIX).
@@ -274,9 +274,9 @@ public:
      * @return 0 when bound; -1 with last_error() set otherwise.
      *
      * Errors:
-     * - `closed`: the socket was closed (POSIX, FreeRTOS+TCP).
+     * - `closed`: the socket was closed (POSIX, lwIP).
      * - `invalid_argument`: the address cannot be represented (POSIX), or the socket is
-     *   already bound (POSIX, FreeRTOS+TCP).
+     *   already bound (POSIX, lwIP).
      * - `not_supported`: `local` is of another address family than the socket (WIZnet).
      * - `io`: the chip did not open the socket (WIZnet), or the network stack failed the bind
      *   for a reason this set does not name, such as the port being in use (EADDRINUSE).
@@ -296,7 +296,7 @@ public:
      * @return 0 when set; -1 with last_error() set otherwise.
      *
      * Errors:
-     * - `closed`: the socket was closed (POSIX, FreeRTOS+TCP).
+     * - `closed`: the socket was closed (POSIX, lwIP).
      * - `invalid_argument`, `io`: the network stack rejected the option.
      *
      * References:
@@ -322,9 +322,9 @@ public:
      *   `bytes`); otherwise the negative SocketError listed under Errors.
      *
      * Errors:
-     * - `not_supported`: the backend's buffering is not per socket (POSIX, FreeRTOS+TCP).
-     * - `invalid_argument`: the socket is already bound (WIZnet).
-     * - `closed`: the socket was closed (WIZnet).
+     * - `not_supported`: the backend's buffering is not per socket (POSIX).
+     * - `invalid_argument`: the socket is already bound (WIZnet, lwIP).
+     * - `closed`: the socket was closed (WIZnet, lwIP).
      *
      * Verification:
      * - Correct means: after a 0 return, receive_buffer_size() is the
@@ -355,8 +355,7 @@ public:
      * names that interface by an IPv4 address it holds, the same address a
      * joinMulticastGroup() membership carries in `interface`. Each backend
      * maps the address to its own notion of an interface: a POSIX kernel
-     * interface (IP_MULTICAST_IF), a FreeRTOS+TCP endpoint
-     * (FreeRTOS_FindEndPointOnIP_IPv4()), or an lwIP netif
+     * interface (IP_MULTICAST_IF) or an lwIP netif
      * (udp_set_multicast_netif_addr()).
      *
      * A backend with one interface (WIZnet) has nothing to choose and leaves
@@ -369,7 +368,7 @@ public:
      *   otherwise the negative SocketError listed under Errors.
      *
      * Errors:
-     * - `not_supported`: the backend sends through one interface (WIZnet, FreeRTOS+TCP),
+     * - `not_supported`: the backend sends through one interface (WIZnet, lwIP),
      *   or `local` is not IPv4 (POSIX).
      * - `invalid_argument`: no interface holds `local` (POSIX).
      * - `closed`: the socket was closed (POSIX).
@@ -405,9 +404,7 @@ public:
      * @param[in] length Payload bytes.
      * @param[in] remote The destination.
      * @return `length` when the datagram was accepted (see last_error() for
-     *   one dropped before the wire); 0 with last_error() at `none` when the
-     *   network stack had no buffer to take it (FreeRTOS+TCP); or -1 with
-     *   last_error() set.
+     *   one dropped before the wire), or -1 with last_error() set.
      *
      * Errors:
      * - `would_block` with a return of `length`: the datagram was dropped before the wire
@@ -415,7 +412,7 @@ public:
      * - `would_block` with a return of -1: the kernel's send buffer is full (POSIX).
      * - `closed`: the socket was closed, or (WIZnet) is not yet bound.
      * - `invalid_argument`: `remote` cannot be represented (POSIX), or the network stack
-     *   rejected the address (FreeRTOS+TCP).
+     *   rejected the address (lwIP).
      * - `not_supported`: `remote` is of another address family than the socket, or the
      *   hardware socket has no transmit buffer (WIZnet).
      * - `no_buffer_space`, `network_down`: the network stack had no buffer for the datagram,
@@ -450,12 +447,10 @@ public:
      *   cannot never return above `capacity`.
      *
      * Errors:
-     * - `would_block`: no datagram is waiting and no receive timeout is set; FreeRTOS+TCP
-     *   also reports a timeout that passed this way.
-     * - `timed_out`: the receive timeout passed and no datagram arrived (POSIX, WIZnet).
+     * - `would_block`: no datagram is waiting and no receive timeout is set.
+     * - `timed_out`: the receive timeout passed and no datagram arrived.
      * - `closed`: the socket was closed, or (WIZnet) is not yet bound.
      * - `not_supported`: the hardware socket has no receive buffer (WIZnet).
-     * - `invalid_argument`: the network stack rejected the socket (FreeRTOS+TCP).
      * - `io`: the chip read failed (WIZnet), or the network stack failed the receive for a
      *   reason this set does not name.
      *
@@ -495,8 +490,8 @@ public:
     /**
      * @brief Registers the event signaled when a datagram arrives.
      *
-     * Interrupt-driven backends (WIZnet INT pin, FreeRTOS+TCP socket
-     * callbacks) call `event->signal_from_isr()` or `signal()` on receive, so
+     * Interrupt-driven backends (WIZnet INT pin, an on-chip
+     * MAC under lwIP) call `event->signal_from_isr()` or `signal()` on receive, so
      * a thread sleeping in wait_readable() wakes as soon as data is there.
      * Backends that can block on their sockets directly (POSIX) ignore it.
      *
@@ -525,8 +520,8 @@ public:
      * Decides how many sockets a caller opens to serve a port on both
      * families. When false (BSD sockets with `IPV6_V6ONLY`, the WIZnet
      * chips), a socket carries only its own domain's datagrams and the caller
-     * opens one per family. When true (an IP stack whose sockets
-     * bind to the any-family address), the one socket bound to the port receives
+     * opens one per family. When true (lwIP, whose sockets bind
+     * to the any-family address), the one socket bound to the port receives
      * datagrams from peers of either family, reports each sender's family in
      * recv_from(), and replies to either through send_to(); a second socket
      * on the same port fails to bind.
@@ -539,10 +534,11 @@ public:
      *   an `ipv4` socket arrives there with an IPv6 sender and is answered;
      *   with false, the other family's datagram never reaches the socket.
      * - Covered by: examples/udp_echo with tools/udp_echo_probe.py, which
-     *   opens sockets by this answer and checks both families: two sockets
-     *   per port on the W6100-EVB-Pico.
+     *   opens sockets by this answer and checks both families: one socket
+     *   per port on the MIMXRT1020-EVK, two on the W6100-EVB-Pico.
      *
-     * References: RFC 3493 §5.3 (IPV6_V6ONLY).
+     * References: RFC 3493 §5.3 (IPV6_V6ONLY); lwIP udp.c
+     * (udp_input_local_match()) and IPADDR_TYPE_ANY.
      */
     virtual bool dual_stack_sockets() const noexcept { return false; }
 

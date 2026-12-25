@@ -814,7 +814,7 @@ public:
         }
 
         // Finish the previous frame before reusing the TX ring; usually a no-op
-        // by now. Its SENDOK/timeout result is not propagated — FreeRTOS+TCP
+        // by now. Its SENDOK/timeout result is not propagated — a software IP stack
         // treats the output return as advisory and retransmits at L4.
         wait_pending_send(socket);
 

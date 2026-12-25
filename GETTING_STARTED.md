@@ -32,8 +32,8 @@ every example and which boards it runs on.
 Step 1 installs all of it on Ubuntu 22.04.
 
 To build offline or against pinned checkouts, point CMake at them:
-`PICO_SDK_PATH`, `LITTLEFS_PATH`, and for FreeRTOS boards
-`FREERTOS_KERNEL_PATH` and `FREERTOS_TCP_PATH`.
+`PICO_SDK_PATH`, `LITTLEFS_PATH`, `FREERTOS_KERNEL_PATH` for
+FreeRTOS builds, and `LWIP_PATH` for boards that run lwIP.
 
 ## 1. Install ROS 2 and the toolchain
 

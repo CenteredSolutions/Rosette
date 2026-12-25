@@ -60,12 +60,12 @@ board differently, such as with another OS port or rewired pins.
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_CONFIG` | path | `rosette_config.cmake` in the top-level source directory | The settings file; set it on the command line |
-| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, `micromod-teensy-w5500`, or a board in `ROSETTE_BOARD_DIRS`; `<vendor>/<name>` picks between two of one name | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
+| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, `micromod-teensy-w5500`, `mimxrt1020-evk`, `linux-tap`, or a board in `ROSETTE_BOARD_DIRS`; `<vendor>/<name>` picks between two of one name | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
 | `ROSETTE_BOARD_DIRS` | list of directories | empty | Directories searched after `boards/` for a project's own boards, as `<vendor>/<name>/` or `<name>/` |
 | `ROSETTE_PORT_DIRS` | list of directories | empty | Directories laid out like `ports/`, searched after it, for a project's own ports |
 | `ROSETTE_CHIP` | `host`, `imxrt`, `rp2`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | Chip port (`ports/chip/`) |
 | `ROSETTE_OS` | `baremetal`, `freertos`, `posix`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | OS port (`ports/os/`) |
-| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `freertos_tcp`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
+| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `lwip`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
 | `ROSETTE_BOARD_COMMON` | `wiznet`, or empty | the board's | Vendor folder under `boards/` whose composition the board uses: `wiznet` on any board with a WIZnet chip |
 | `ROSETTE_PROCESSOR` | `HOST`, `IMXRT1021`, `IMXRT1062`, `RP2040`, `RP2350` | the board's | Processor, which picks the FreeRTOS kernel port and the micro-ROS toolchain |
 | `PICO_BOARD` | a Pico SDK board name | the board's | Pico SDK board header |
@@ -139,6 +139,16 @@ Read on boards whose `ROSETTE_BOARD_COMMON` is `wiznet`.
 | --- | --- | --- | --- |
 | `ROSETTE_WIZNET_ARP_CACHE_ENTRIES` | integer ≥ 0, or empty | empty: the RTPS peer limit + 4 | Next hops whose MAC addresses the driver keeps; 0 makes the chip ARP on each change of destination |
 | `ROSETTE_WIZNET_RX_LAYOUT_KIB` | list of KiB per socket, such as `8;2;1;1;1;1;1;1` | empty: the chip's default layout | Receive memory of each chip socket ([mcu_memory_model.md](mcu_memory_model.md)) |
+
+## lwIP network
+
+Read when `ROSETTE_NET_STACK` is `lwip`.
+
+| Setting | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `ROSETTE_NET_RX_RINGS_KIB` | list of KiB per socket, such as `8;4;4;4` | empty: `8;4;4;4` | Receive memory of each socket ([mcu_memory_model.md](mcu_memory_model.md)) |
+| `ROSETTE_NET_RX_RINGS_SECTION` | linker input section, or empty | the board's, or empty: `.bss` | Where the receive memory goes |
+| `LWIP_PATH` | directory | empty: a pinned release is fetched | A local lwIP |
 
 ## i.MX RT
 

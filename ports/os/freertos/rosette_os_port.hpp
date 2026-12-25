@@ -150,7 +150,8 @@ inline void sleep_ms(uint32_t ms) noexcept {
  * Verification:
  * - Correct means: @p entry runs with the scheduler started, so its
  *   sleep_ms() and Event waits block in the kernel.
- * - Covered by: tests/platform/platform_contract_test.cpp (EventCrossTask).
+ * - Covered by: tests/platform/platform_contract_test.cpp (EventCrossTask)
+ *   on the MIMXRT1020-EVK.
  *
  * References: FreeRTOS xTaskCreate(), vTaskStartScheduler().
  */
@@ -191,7 +192,8 @@ inline void run_main_task(void (*entry)()) noexcept {
  * - Correct means: peak equals configTOTAL_HEAP_SIZE minus
  *   xPortGetMinimumEverFreeHeapSize(), so it never decreases and grows by at
  *   least N after an allocation of N octets that sets a new minimum.
- * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports).
+ * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports) on
+ *   the MIMXRT1020-EVK.
  *
  * References: FreeRTOS heap_4.c, xPortGetMinimumEverFreeHeapSize().
  */
@@ -225,7 +227,8 @@ inline constexpr std::size_t kMaxReportedTasks = 16u;
  * - Correct means: one call per task, each with 0 < peak <= reserved and
  *   reserved equal to the depth the task was created with, within one word of
  *   the kernel's stack alignment.
- * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports).
+ * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports) on
+ *   the MIMXRT1020-EVK.
  *
  * References: FreeRTOS uxTaskGetSystemState(), TaskStatus_t.
  */

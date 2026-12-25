@@ -20,7 +20,7 @@ ports/
   os/<name>/            Mutex, Event, sleep_ms: rosette_os_port.hpp (fixed name, see below)
     baremetal/  freertos/  posix/  stub/
   net/<name>/           adapters from an IP stack to rosette::net::SocketProvider
-    freertos_tcp/  posix/  wiznet/ (hardware sockets: adds DHCP, no adapter)
+    lwip/  posix/  wiznet/ (hardware sockets: adds DHCP, no adapter)
   <axis>/<name>/port.cmake   adds the port to its CMake target; the directory's existence makes the name valid
   chip/<name>/prelude.cmake  optional: runs before project(), to set up a cross toolchain
 boards/
@@ -40,6 +40,11 @@ Three choices follow from this layout:
 - **The build selects the OS port through a fixed-name header.** `platform.hpp` includes `"rosette_os_port.hpp"`,
   and only the selected `ports/os/<name>/` is on the include path, the same way each FreeRTOS port supplies its own
   `portmacro.h`. Portable code carries no `#if` chain over operating systems.
+- **A firmware runs one IP stack, and settings name what they do, not the stack.** `ROSETTE_NET_STACK` picks one
+  port under `ports/net/`, and `include/rosette/net/board_network.hpp` with `SocketProvider` is all the firmware
+  sees of it. A setting any stack could honor, such as a socket's receive memory (`ROSETTE_NET_RX_RINGS_KIB`), has a
+  `ROSETTE_NET_` name that the next stack reuses; only one with no counterpart elsewhere, such as `LWIP_PATH`, is
+  named for its stack.
 - **A port name is a directory, not a hard-coded list.** `cmake/rosette_ports.cmake` accepts `ROSETTE_CHIP=foo`
   when `ports/chip/foo/port.cmake` exists (also searched in `ROSETTE_PORT_DIRS`), and the same for `ROSETTE_OS`
   and `ROSETTE_NET_STACK`, so an out-of-tree port needs no edit to Rosette. A chip port's `port.cmake` may define
@@ -64,7 +69,7 @@ Three choices follow from this layout:
 | `ports/net/wiznet/` | nothing third-party (it only has a `port.cmake`) |
 | `ports/os/baremetal/` | nothing third-party: it is built on chip-layer hooks |
 | `ports/os/freertos/` | FreeRTOS kernel |
-| `ports/net/freertos_tcp/` | FreeRTOS kernel, FreeRTOS+TCP |
+| `ports/net/lwip/` | lwIP |
 | `boards/`, `tests/`, `examples/`, `tools/` | anything |
 | everything else | the C/C++ standard libraries, littlefs, ROS 2, Rosette's portable headers |
 | every zone | never the WIZnet ioLibrary |
@@ -73,7 +78,7 @@ Three choices follow from this layout:
    FreeRTOS: a bus that needs a lock takes `platform::Mutex`, which works on every OS.
 2. **port-include**: portable code includes no header that lives under `ports/`, and a port includes no other
    port's headers. Only `boards/` combines ports.
-3. **port-macro**: portable code doesn't branch on `ROSETTE_OS_*`, `ROSETTE_CHIP_*`, `ROSETTE_FREERTOS_TCP`,
+3. **port-macro**: portable code doesn't branch on `ROSETTE_OS_*`, `ROSETTE_CHIP_*`,
    `PICO_*`, `__linux__`, and similar macros. The build picks the port by linking it.
 
 ## Contracts
@@ -127,11 +132,7 @@ fails there as a link error, not only as an include finding.
   `close_socket()`, and each register access acquires again), so a lock there must be re-entrant. Every board drives
   its chip from one thread, so the rp2 buses hold nothing. Before a second thread uses the chip, either the platform
   contract gains a recursive mutex or the device takes the lock once per public call and the bus never does.
-- **FreeRTOS+TCP** (`ports/net/freertos_tcp/`) configures and compiles off-target against FreeRTOS+TCP V4.2.2, but
-  no image links yet: nothing implements `board_network.hpp` over it (`freertos_tcp_board_network.cpp` would call
-  `add_board_network_interface()`, add endpoints, start the IP task, and hand out a `FreeRtosSocketProvider`), and
-  nothing starts the scheduler. On the RP2350, the kernel's `ARM_CM33_NTZ` port also needs `configENABLE_FPU`,
-  `configENABLE_MPU` and `configENABLE_TRUSTZONE` in `FreeRTOSConfig.h`; the Raspberry Pi kernel fork's RP2350 port
-  is the likely base. Once it links, a WIZnet board in MACRAW mode with `ROSETTE_OS=freertos` and
-  `ROSETTE_NET_STACK=freertos_tcp` gets a CI build.
-- **lwIP** will be `ports/net/lwip/`. The boundary check already has its zone and header family.
+- **lwIP** (`ports/net/lwip/`): runs on the task that makes the socket calls, with or without an RTOS. A board
+  implements the four hooks of `board_netif.hpp` over its driver, or over the lwIP netif its chip vendor ships.
+  `boards/host/linux-tap` does it over a Linux TAP device, and `tests/lwip_tap/run_lwip_tap.py` tests the port there;
+  the MIMXRT1020-EVK runs it on the i.MX RT1021 (docs/design/imxrt_enet_lwip.md).

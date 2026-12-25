@@ -7,10 +7,10 @@
  *
  * The smallest end-to-end check of the board's network below every ROS layer:
  * the board brings its network up (DHCP or IPv4 link-local, and IPv6 SLAAC
- * where the network has IPv6: the W6100 / W6300), opens UDP
+ * where the network has IPv6: the W6100 / W6300, lwIP), opens UDP
  * port 7, and returns every datagram to its sender. It opens one socket per
  * family, or one socket for both where the provider is dual-stack
- * (SocketProvider::dual_stack_sockets()), and counts echoes by
+ * (SocketProvider::dual_stack_sockets(): lwIP), and counts echoes by
  * the sender's family either way. Both rmw_rosette and the micro-ROS agent
  * client sit on exactly this socket path, so what passes here passes for them.
  *

@@ -409,6 +409,36 @@ a full 4096-octet sample), the reader
 requests the dropped fragments with NACK_FRAG and the sample still arrives, one
 writer heartbeat period later.
 
+### lwIP socket receive rings
+
+lwIP hands each received datagram to its socket while the frame is still in the
+network driver's buffer. The backend copies it into a receive ring the socket
+holds, the way a WIZnet chip gives each socket receive memory, and the driver
+has its buffer back at once (`rosette/net/datagram_ring.hpp`). A datagram costs
+its length plus a 12-octet record header (28 for an IPv6 source), and one that
+does not fit is dropped at its socket alone and counted
+(`NetworkBufferUse::receive_drops`).
+
+Sockets borrow rings from a fixed layout and choose among them by the WIZnet
+rule: a plain `open()` takes the smallest free ring, and
+`Socket::set_receive_buffer_size()` trades it before `bind()` for the
+smallest free ring that holds the request
+(`rosette/net/receive_ring_table.hpp`). `open()` fails once every ring is lent.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ROSETTE_NET_RX_RINGS_KIB` | `8;4;4;4` | KiB per ring: the RTPS user socket takes 8, the metatraffic and SPDP sockets 4 each, and one is left for the application |
+| `ROSETTE_NET_RX_RINGS_SECTION` | unset (`.bss`) | input section a board puts the rings in; the MIMXRT1020-EVK uses `.ocram.bss.rx_rings`, since only the CPU touches the rings and the DTCM stays for the ENET's buffers |
+
+The SPDP ring is larger than a W6100's 1 KiB SPDP socket because discovery
+arrives in bursts: Fast DDS sends about three SPDP announcements at once on a
+one-host bench, and a 1 KiB ring drops the third.
+
+lwIP runs only inside the application's network calls. While the application
+computes, frames wait in the driver's own receive ring, so that ring's depth
+(eight frames on the MIMXRT1020-EVK) bounds the burst a busy application can
+absorb.
+
 ### Low-level macros
 
 Both paths end in these preprocessor definitions, which the headers read. Set
