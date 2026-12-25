@@ -22,7 +22,7 @@ include(cmake/micro_ros.cmake)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ------------------------------------------------------------
-# The ports the board selected (boards/<board>/board.cmake):
+# The ports the board selected (boards/<vendor>/<board>/board.cmake):
 #
 #   rosette_platform  ports/chip/${ROSETTE_CHIP} + ports/os/${ROSETTE_OS}
 #   rosette_net       the portable network core + ports/net/${ROSETTE_NET_STACK}
@@ -43,6 +43,7 @@ set(ROSETTE_INTERNAL_INCLUDE_DIRS
 target_include_directories(rosette_net PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${ROSETTE_BOARD_DIR}
+    ${ROSETTE_BOARD_DIR}/..
     ${ROSETTE_INTERNAL_INCLUDE_DIRS}
 )
 
@@ -97,6 +98,7 @@ if(EXISTS ${ROSETTE_BOARD_DIR}/board_init.c)
     add_library(rosette_bsp STATIC ${ROSETTE_BOARD_DIR}/board_init.c)
     target_include_directories(rosette_bsp PUBLIC
         ${ROSETTE_BOARD_DIR}
+        ${ROSETTE_BOARD_DIR}/..
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${ROSETTE_INTERNAL_INCLUDE_DIRS}

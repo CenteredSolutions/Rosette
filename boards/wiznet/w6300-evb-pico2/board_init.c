@@ -2,20 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w5100s-evb-pico2/board_init.c
- * @brief Board bring-up for the WIZnet W5100S-EVB-Pico2 (RP2350), no-RTOS build.
+ * @file boards/wiznet/w6300-evb-pico2/board_init.c
+ * @brief Board bring-up for the WIZnet W6300-EVB-Pico2 (RP2350), no-RTOS build.
  *
- * Sets up SPI1, the GPIO pin functions and the W5100S hardware-reset sequence.
- * Everything past the SPI peripheral (register setup, buffer sizing, PHY,
- * DHCP) is `rosette::net::wiznet::WiznetLink`, called from the application
- * after `board_init()`. The register-level driver drives the bus through
- * `rosette::platform::Rp2SpiBus`.
+ * The W6300 bus is `rosette::platform::Rp2QspiBus`, which configures its own
+ * SCK / IO0 / IO1 / CS pins. `board_init()` therefore only handles the reset
+ * line, the (optional) interrupt line and the user LED, then pulses the W6300
+ * hardware reset. Register unlock / buffer sizing / PHY / DHCP are
+ * `rosette::net::wiznet::WiznetLink`.
  */
 
 #include "board.h"
 #include "board_config.h"
 
-#include "hardware/spi.h"
 #include "hardware/gpio.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
@@ -23,17 +22,6 @@
 void board_init(void)
 {
     stdio_init_all();
-
-    spi_init(ROSETTE_SPI_INST, ROSETTE_SPI_BAUDRATE_HZ);
-    spi_set_format(ROSETTE_SPI_INST, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
-
-    gpio_set_function(ROSETTE_PIN_SPI_SCK, GPIO_FUNC_SPI);
-    gpio_set_function(ROSETTE_PIN_SPI_TX,  GPIO_FUNC_SPI);
-    gpio_set_function(ROSETTE_PIN_SPI_RX,  GPIO_FUNC_SPI);
-
-    gpio_init(ROSETTE_PIN_SPI_CS);
-    gpio_set_dir(ROSETTE_PIN_SPI_CS, GPIO_OUT);
-    gpio_put(ROSETTE_PIN_SPI_CS, 1);
 
     gpio_init(ROSETTE_PIN_WIZNET_RST);
     gpio_set_dir(ROSETTE_PIN_WIZNET_RST, GPIO_OUT);
@@ -49,11 +37,11 @@ void board_init(void)
     gpio_set_dir(ROSETTE_PIN_LED, GPIO_OUT);
     gpio_put(ROSETTE_PIN_LED, 0);
 
-    // W5100S hardware reset: hold RST low, then wait for the PLL to lock.
+    // W6300 hardware reset: hold RST low, then wait for the PLL to lock.
     gpio_put(ROSETTE_PIN_WIZNET_RST, 0);
-    sleep_ms(ROSETTE_W5100S_RST_HOLD_MS);
+    sleep_ms(ROSETTE_WIZNET_RST_HOLD_MS);
     gpio_put(ROSETTE_PIN_WIZNET_RST, 1);
-    sleep_ms(ROSETTE_W5100S_RST_WAIT_MS);
+    sleep_ms(ROSETTE_WIZNET_RST_WAIT_MS);
 }
 
 void board_get_mac_address(uint8_t mac[6])
@@ -61,7 +49,6 @@ void board_get_mac_address(uint8_t mac[6])
     pico_unique_board_id_t uid;
     pico_get_unique_board_id(&uid);
 
-    // WIZnet OUI 00:08:DC + a per-board suffix from the RP2350 unique ID.
     mac[0] = 0x00u;
     mac[1] = 0x08u;
     mac[2] = 0xDCu;

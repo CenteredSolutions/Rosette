@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w5100s-evb-pico2/board.h
- * @brief Board bring-up entry points for the WIZnet W5100S-EVB-Pico2.
+ * @file boards/wiznet/board.h
+ * @brief Board bring-up entry points the WIZnet EVB-Pico boards share; each board_init.c implements
+ * them.
  */
 
 #pragma once
@@ -16,9 +17,11 @@ extern "C" {
 #endif
 
 /**
- * @brief Initializes SPI, GPIO, and the W5100S reset.
+ * @brief Initializes the chip's bus, the GPIO pin functions, and the chip's hardware reset.
  *
- * Call once at the top of `main()`, before constructing a `WiznetLink`.
+ * Call once at the top of `main()`, before constructing a `WiznetLink`. The
+ * register-level driver (`rosette::net::wiznet`) owns everything past the bus
+ * pins and the reset pin.
  */
 void board_init(void);
 

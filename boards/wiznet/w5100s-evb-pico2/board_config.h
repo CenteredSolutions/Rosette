@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w5100s-evb-pico2/board_config.h
+ * @file boards/wiznet/w5100s-evb-pico2/board_config.h
  * @brief Hardware pin mapping for the WIZnet W5100S-EVB-Pico2.
  *
  * The W5100S-EVB-Pico2 is the RP2350 variant of WIZnet's reference board.

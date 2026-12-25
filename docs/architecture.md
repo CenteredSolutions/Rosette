@@ -44,7 +44,7 @@ by default and accepts any stock RMW (`ROSETTE_PEER_RMW`).
  │ rosette::platform                  include/rosette/platform        │
  │   OS layer (posix │ freertos │ baremetal) × chip layer (host │ rp2) │
  ├────────────────────────────────────────────────────────────────────┤
- │ Board: boards/<name>/  pins, chip, Pico SDK board header           │
+ │ Board: boards/<vendor>/<name>/  pins, chip, Pico SDK board header  │
  └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -204,7 +204,7 @@ application. `examples/storage_demo` exercises it on a host.
 | `ports/os/<name>`, `ports/chip/<name>` | platform ports: OS layers (`rosette_os_port.hpp`), chip layers (clock, flash, GPIO, buses, LittleFS volume, and an optional `prelude.cmake` for the toolchain); each has a `port.cmake`, and `stub` is the template |
 | `ports/net/<name>` | network ports: `posix` (BSD sockets and the host board network), `wiznet` (the chip's hardware sockets), `freertos_tcp` (FreeRTOS+TCP adapters; no board network yet) |
 | `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
-| `boards/<name>` | `board.cmake` (chip, OS, and network ports, pins), `board_config.h` (pins, chip), `board_init.c` |
+| `boards/<vendor>/<name>` | `board.cmake` (chip, OS, and network ports, pins), `board_config.h` (pins, chip), `board_init.c` |
 | `boards/common/<name>` | compositions several boards share: `rp2_wiznet` (bus choice, WIZnet driver types, the WIZnet board network), `freertos` (`FreeRTOSConfig.h`) |
 | `cmake/` | board selection (`rosette_prelude.cmake`, `boards.cmake`), port lookup (`rosette_ports.cmake`, `rosette_platform.cmake`, `rosette_net.cmake`), `rosette_rtps.cmake`, `rmw_rosette_firmware.cmake`, dependency fetchers |
 | `examples/` | firmware and host examples, per-board status, planned examples ([examples/README.md](../examples/README.md)) |

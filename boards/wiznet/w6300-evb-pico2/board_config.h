@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w6300-evb-pico2/board_config.h
+ * @file boards/wiznet/w6300-evb-pico2/board_config.h
  * @brief Hardware pin mapping for the WIZnet W6300-EVB-Pico2 (RP2350).
  *
  * PROVISIONAL. The W6300's host interface is QSPI. This board config drives it

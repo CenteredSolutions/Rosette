@@ -24,7 +24,7 @@ ports/
   <axis>/<name>/port.cmake   adds the port to its CMake target; the directory's existence makes the name valid
   chip/<name>/prelude.cmake  optional: runs before project(), to set up a cross toolchain
 boards/
-  <board>/              board.cmake (ROSETTE_CHIP / ROSETTE_OS / ROSETTE_NET_STACK, ROSETTE_BOARD_COMMON, pins),
+  <vendor>/<board>/     board.cmake (ROSETTE_CHIP / ROSETTE_OS / ROSETTE_NET_STACK, ROSETTE_BOARD_COMMON, pins),
                         board_config.h, board_init.c
   common/rp2_wiznet/    composition shared by the WIZnet EVB-Pico boards: bus choice, driver types, board network
   common/freertos/      FreeRTOSConfig.h
@@ -112,7 +112,7 @@ neither fetched nor linked. The comments in `device.hpp` and `w6x00.hpp` that ci
 2. Implement the contracts of its axis from the table above.
 3. Pass the conformance tests: `rosette_platform_contract` (`tests/platform/platform_contract_test.cpp`) for a chip
    and OS pair, built as an image for the target, and the host suites under `tests/host` for a network stack.
-4. Add a board under `boards/<board>/` (or in `ROSETTE_BOARD_DIRS`) whose `board.cmake` selects the new port.
+4. Add a board under `boards/<vendor>/<board>/` (or in `ROSETTE_BOARD_DIRS`) whose `board.cmake` selects the new port.
 5. Run `tools/style/run_style_checks.sh`: the boundary check proves the port includes only what its zone allows.
 
 `tests/port_stub` and the `port-stub` workflow build the whole portable core, the WIZnet driver for all three chips

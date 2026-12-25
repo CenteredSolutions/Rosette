@@ -29,8 +29,7 @@ SOURCE_GLOBS = [
     "CMakeLists.txt",
     "cmake/*.cmake",
     "ports/*/*/*.cmake",
-    "boards/*/*.cmake",
-    "boards/common/*/*.cmake",
+    "boards/*/*/*.cmake",
     "rmw_rosette/cmake/*.cmake",
     "examples/*/CMakeLists.txt",
 ]

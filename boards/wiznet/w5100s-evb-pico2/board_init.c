@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w6100-evb-pico/board_init.c
- * @brief Board bring-up for the WIZnet W6100-EVB-Pico (RP2040), no-RTOS build.
+ * @file boards/wiznet/w5100s-evb-pico2/board_init.c
+ * @brief Board bring-up for the WIZnet W5100S-EVB-Pico2 (RP2350), no-RTOS build.
  *
- * Sets up SPI0, the GPIO pin functions and the W6100 hardware-reset sequence.
- * Everything past the SPI peripheral — register unlock, buffer sizing, PHY,
- * DHCP — is `rosette::net::wiznet::WiznetLink`, called from the application
+ * Sets up SPI1, the GPIO pin functions and the W5100S hardware-reset sequence.
+ * Everything past the SPI peripheral (register setup, buffer sizing, PHY,
+ * DHCP) is `rosette::net::wiznet::WiznetLink`, called from the application
  * after `board_init()`. The register-level driver drives the bus through
  * `rosette::platform::Rp2SpiBus`.
  */
@@ -15,8 +15,8 @@
 #include "board.h"
 #include "board_config.h"
 
-#include "hardware/gpio.h"
 #include "hardware/spi.h"
+#include "hardware/gpio.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
 
@@ -49,11 +49,11 @@ void board_init(void)
     gpio_set_dir(ROSETTE_PIN_LED, GPIO_OUT);
     gpio_put(ROSETTE_PIN_LED, 0);
 
-    // W6100 hardware reset: hold RST low, then wait for the PLL to lock.
+    // W5100S hardware reset: hold RST low, then wait for the PLL to lock.
     gpio_put(ROSETTE_PIN_WIZNET_RST, 0);
-    sleep_ms(ROSETTE_WIZNET_RST_HOLD_MS);
+    sleep_ms(ROSETTE_W5100S_RST_HOLD_MS);
     gpio_put(ROSETTE_PIN_WIZNET_RST, 1);
-    sleep_ms(ROSETTE_WIZNET_RST_WAIT_MS);
+    sleep_ms(ROSETTE_W5100S_RST_WAIT_MS);
 }
 
 void board_get_mac_address(uint8_t mac[6])
@@ -61,7 +61,7 @@ void board_get_mac_address(uint8_t mac[6])
     pico_unique_board_id_t uid;
     pico_get_unique_board_id(&uid);
 
-    // WIZnet OUI 00:08:DC + a per-board suffix from the RP2040 unique ID.
+    // WIZnet OUI 00:08:DC + a per-board suffix from the RP2350 unique ID.
     mac[0] = 0x00u;
     mac[1] = 0x08u;
     mac[2] = 0xDCu;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w5100s-evb-pico/board_config.h
+ * @file boards/wiznet/w5100s-evb-pico/board_config.h
  * @brief Hardware pin mapping for the WIZnet W5100S-EVB-Pico (RP2040).
  *
  * No-RTOS poll-mode board — same WIZnet wiring as the RP2350 EVB; the RP2040

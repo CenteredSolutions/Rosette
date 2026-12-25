@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/w6100-evb-pico2/board_init.c
+ * @file boards/wiznet/w6100-evb-pico2/board_init.c
  * @brief Board bring-up for the WIZnet W6100-EVB-Pico2 (RP2350), no-RTOS build.
  *
  * Sets up SPI0, the GPIO pin functions and the W6100 hardware-reset sequence.

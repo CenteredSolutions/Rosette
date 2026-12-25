@@ -5,6 +5,13 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
+## [Unreleased]
+
+### Changed
+
+- Boards are grouped by vendor: `boards/wiznet/w5100s-evb-pico2`.
+  `ROSETTE_BOARD` names are unchanged, and a project's own `ROSETTE_BOARD_DIRS` may keep its boards one level deep.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
@@ -95,5 +102,6 @@ First public release, under the Apache License 2.0.
   to unrelated private projects were removed, author addresses were unified,
   and commits were signed off; dates are as recorded.
 
-[Unreleased]: https://github.com/CenteredSolutions/Rosette/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/CenteredSolutions/Rosette/compare/v0.2...HEAD
+[0.2.0]: https://github.com/CenteredSolutions/Rosette/releases/tag/v0.2
 [0.1.0]: https://github.com/CenteredSolutions/Rosette/releases/tag/v0.1.0

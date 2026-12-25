@@ -77,7 +77,7 @@ agent backend: finding the agent, pinging it, and reconnecting.
  rosette::rtps        SPDP/SEDP, StatefulWriter/Reader, DATA_FRAG, buffer pool
  rosette::net         SocketProvider: POSIX │ WIZnet hardware UDP │ FreeRTOS+TCP
  rosette::platform    OS (posix │ freertos │ baremetal) × chip (host │ rp2)
- boards/<name>        pins, chip, Pico SDK board
+ boards/<vendor>/<name>  pins, chip, Pico SDK board
 ```
 
 [docs/architecture.md](docs/architecture.md) follows a sample through every
@@ -245,7 +245,7 @@ Each limitation is tracked against the upstream ROS 2 conformance suites in
 | `include/rosette/platform` | the platform contract (OS × chip) |
 | `ports/` | ports: `ports/os/<name>`, `ports/chip/<name>` (`stub` in each is the template for a new one), `ports/net/<name>` |
 | `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
-| `boards/` | board definitions, and `boards/common/` compositions they share |
+| `boards/` | board definitions by vendor, and `boards/common/` compositions they share |
 | `cmake/` | board selection, port lookup, RTPS and firmware build modules, dependency fetchers |
 | `examples/` | firmware and host examples, current and planned: [examples/README.md](examples/README.md) |
 | `tests/` | `spec` (conformance), `loopback`, `host`, `platform`, `ros2` (interop) |

@@ -8,7 +8,7 @@
 // Pico SDK board header for the WIZnet W6300-EVB-Pico2: a Raspberry Pi Pico 2
 // (RP2350, 2 MB flash) with a WIZnet W6300 on board. Derived from the SDK's
 // wiznet_w5100s_evb_pico2.h; the Pico SDK finds it through
-// PICO_BOARD_HEADER_DIRS, which boards/w6300-evb-pico2/board.cmake points here.
+// PICO_BOARD_HEADER_DIRS, which boards/wiznet/w6300-evb-pico2/board.cmake points here.
 
 // -----------------------------------------------------
 // NOTE: THIS HEADER IS ALSO INCLUDED BY ASSEMBLER SO

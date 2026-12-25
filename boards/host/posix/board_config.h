@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file boards/posix/board_config.h
+ * @file boards/host/posix/board_config.h
  * @brief Host/desktop board configuration for POSIX builds.
  */
 

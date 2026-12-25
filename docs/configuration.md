@@ -30,7 +30,7 @@ Each setting takes its value from the first of these that sets it:
 | Source | Sets |
 | --- | --- |
 | `rosette_config.cmake` | anything listed below |
-| `boards/<name>/board.cmake` | the ports, processor, and pins of that board |
+| `boards/<vendor>/<name>/board.cmake` | the ports, processor, and pins of that board |
 | Rosette's default | everything else, as the tables below give it |
 
 - The file is a list of `set()` calls. Every name it sets must be a setting
@@ -60,8 +60,8 @@ board differently, such as with another OS port or rewired pins.
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_CONFIG` | path | `rosette_config.cmake` in the top-level source directory | The settings file; set it on the command line |
-| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, or a board in `ROSETTE_BOARD_DIRS` | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
-| `ROSETTE_BOARD_DIRS` | list of directories | empty | Directories laid out like `boards/`, searched after it, for a project's own boards |
+| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, or a board in `ROSETTE_BOARD_DIRS`; `<vendor>/<name>` picks between two of one name | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
+| `ROSETTE_BOARD_DIRS` | list of directories | empty | Directories searched after `boards/` for a project's own boards, as `<vendor>/<name>/` or `<name>/` |
 | `ROSETTE_PORT_DIRS` | list of directories | empty | Directories laid out like `ports/`, searched after it, for a project's own ports |
 | `ROSETTE_CHIP` | `host`, `rp2`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | Chip port (`ports/chip/`) |
 | `ROSETTE_OS` | `baremetal`, `freertos`, `posix`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | OS port (`ports/os/`) |
