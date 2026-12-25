@@ -17,14 +17,10 @@
  * that does not fit is dropped at its socket alone, as a WIZnet chip drops one
  * that does not fit the socket's receive memory.
  *
- * Record layout, written with wrap-around at any octet:
- *
- *     offset 0  uint16 payload length
- *            2  uint16 source port
- *            4  uint8  SocketDomain of the source
- *            5  uint8  source address octets that follow (4, or 16 + 4 scope id)
- *            6  uint16 reserved (zero)
- *            8  source address, then the payload
+ * A record is a RecordHeader, then an Ipv4Source or an Ipv6Source as its
+ * `domain` says, then the payload. Records follow each other without padding
+ * and wrap at any octet, so each part is copied into its struct rather than
+ * read through a pointer into the ring, where it may be misaligned or split.
  *
  * Concurrency: one producer (whatever runs the IP stack) and one consumer (the task that
  * receives on the socket). The producer publishes `head_` after writing a
@@ -63,7 +59,6 @@ namespace rosette::net {
  * References:
  * - POSIX.1-2017 recvfrom(): a datagram longer than the buffer is truncated
  *   and its excess discarded.
- * - POSIX.1-2017 recvfrom(): a datagram longer than the buffer is truncated.
  *
  * Example:
  * @code{.cpp}
@@ -78,11 +73,34 @@ namespace rosette::net {
  * Full program: tests/host/receive_ring_test.cpp.
  */
 class DatagramRing {
+    /// Starts every record.
+    struct RecordHeader {
+        uint16_t payload_length;
+        uint16_t source_port;
+        SocketDomain domain;  ///< Which source struct follows.
+        uint8_t reserved[3];
+    };
+
+    /// The source address of an IPv4 datagram.
+    struct Ipv4Source {
+        uint8_t address[4];
+    };
+
+    /// The source address of an IPv6 datagram.
+    struct Ipv6Source {
+        uint8_t address[16];
+        uint32_t scope_id;
+    };
+
+    static_assert(sizeof(RecordHeader) == 8u && sizeof(Ipv4Source) == 4u
+                      && sizeof(Ipv6Source) == 20u,
+                  "a record has no padding");
+
 public:
     /// Octets a record spends before its payload for an IPv4 source.
-    static constexpr std::size_t kIpv4RecordOverhead = 8u + 4u;
+    static constexpr std::size_t kIpv4RecordOverhead = sizeof(RecordHeader) + sizeof(Ipv4Source);
     /// Octets a record spends before its payload for an IPv6 source.
-    static constexpr std::size_t kIpv6RecordOverhead = 8u + 16u + 4u;
+    static constexpr std::size_t kIpv6RecordOverhead = sizeof(RecordHeader) + sizeof(Ipv6Source);
 
     /**
      * @brief Lends the ring `bytes` octets at `storage` and empties it.
@@ -126,8 +144,8 @@ public:
      *   (the ring is detached, too full, or the datagram cannot fit at all).
      */
     bool push(const SocketAddress& from, const void* payload, std::size_t length) noexcept {
-        const uint8_t address_bytes = from.is_ipv6() ? 20u : 4u;
-        const std::size_t record = 8u + address_bytes + length;
+        const std::size_t overhead = from.is_ipv6() ? kIpv6RecordOverhead : kIpv4RecordOverhead;
+        const std::size_t record = overhead + length;
         const uint32_t head = head_.load(std::memory_order_relaxed);
         const uint32_t used = distance(tail_.load(std::memory_order_acquire), head);
         if (length > 0xFFFFu || record > capacity_ - used) {
@@ -135,20 +153,20 @@ public:
             return false;
         }
 
-        uint8_t header[8 + 20] = {};
-        const uint16_t payload_length = static_cast<uint16_t>(length);
-        std::memcpy(&header[0], &payload_length, sizeof(payload_length));
-        std::memcpy(&header[2], &from.port, sizeof(from.port));
-        header[4] = static_cast<uint8_t>(from.domain);
-        header[5] = address_bytes;
-        std::memcpy(&header[8], from.address.data(), from.is_ipv6() ? 16u : 4u);
+        const RecordHeader header{static_cast<uint16_t>(length), from.port, from.domain, {}};
+        uint32_t at = write(head, &header, sizeof(header));
         if (from.is_ipv6()) {
-            std::memcpy(&header[24], &from.scope_id, sizeof(from.scope_id));
+            Ipv6Source source{};
+            std::memcpy(source.address, from.address.data(), sizeof(source.address));
+            source.scope_id = from.scope_id;
+            at = write(at, &source, sizeof(source));
+        } else {
+            Ipv4Source source{};
+            std::memcpy(source.address, from.address.data(), sizeof(source.address));
+            at = write(at, &source, sizeof(source));
         }
 
-        write(head, header, 8u + address_bytes);
-        write(advance(head, 8u + address_bytes), payload, length);
-        head_.store(advance(head, static_cast<uint32_t>(record)), std::memory_order_release);
+        head_.store(write(at, payload, length), std::memory_order_release);
         return true;
     }
 
@@ -169,25 +187,30 @@ public:
             return -1;
         }
 
-        uint8_t header[8 + 20] = {};
-        read(tail, header, 8u);
-        read(advance(tail, 8u), &header[8], header[5]);
-
-        uint16_t length = 0u;
-        std::memcpy(&length, &header[0], sizeof(length));
-        if (from != nullptr) {
-            *from = SocketAddress{};
-            std::memcpy(&from->port, &header[2], sizeof(from->port));
-            from->domain = static_cast<SocketDomain>(header[4]);
-            std::memcpy(from->address.data(), &header[8], header[5] == 20u ? 16u : 4u);
-            if (header[5] == 20u) {
-                std::memcpy(&from->scope_id, &header[24], sizeof(from->scope_id));
-            }
+        RecordHeader header{};
+        uint32_t at = read(tail, &header, sizeof(header));
+        SocketAddress source{};
+        source.domain = header.domain;
+        source.port = header.source_port;
+        if (header.domain == SocketDomain::ipv6) {
+            Ipv6Source ipv6{};
+            at = read(at, &ipv6, sizeof(ipv6));
+            std::memcpy(source.address.data(), ipv6.address, sizeof(ipv6.address));
+            source.scope_id = ipv6.scope_id;
+        } else {
+            Ipv4Source ipv4{};
+            at = read(at, &ipv4, sizeof(ipv4));
+            std::memcpy(source.address.data(), ipv4.address, sizeof(ipv4.address));
         }
 
-        const std::size_t copied = length < capacity ? length : capacity;
-        read(advance(tail, 8u + header[5]), data, copied);
-        tail_.store(advance(tail, 8u + header[5] + length), std::memory_order_release);
+        if (from != nullptr) {
+            *from = source;
+        }
+
+        const std::size_t copied =
+            header.payload_length < capacity ? header.payload_length : capacity;
+        (void)read(at, data, copied);
+        tail_.store(advance(at, header.payload_length), std::memory_order_release);
         return static_cast<std::ptrdiff_t>(copied);
     }
 
@@ -203,11 +226,11 @@ private:
         return to >= from ? to - from : to + 2u * capacity_ - from;
     }
 
-    /// @brief Copies `length` octets into the ring at index `at`, wrapping once.
-    void write(uint32_t at, const void* source, std::size_t length) noexcept {
+    /// @brief Copies `length` octets into the ring at index `at`; returns the index after them.
+    uint32_t write(uint32_t at, const void* source, std::size_t length) noexcept {
         // An empty datagram may come with a null pointer, which memcpy() does not accept.
         if (length == 0u) {
-            return;
+            return at;
         }
 
         const uint32_t offset = at % capacity_;
@@ -215,13 +238,14 @@ private:
         const std::size_t first = length < capacity_ - offset ? length : capacity_ - offset;
         std::memcpy(&storage_[offset], bytes, first);
         std::memcpy(storage_, bytes + first, length - first);
+        return advance(at, static_cast<uint32_t>(length));
     }
 
-    /// @brief Copies `length` octets out of the ring at index `at`, wrapping once.
-    void read(uint32_t at, void* destination, std::size_t length) const noexcept {
+    /// @brief Copies `length` octets out of the ring at index `at`; returns the index after them.
+    uint32_t read(uint32_t at, void* destination, std::size_t length) const noexcept {
         // An empty datagram may come with a null pointer, which memcpy() does not accept.
         if (length == 0u) {
-            return;
+            return at;
         }
 
         const uint32_t offset = at % capacity_;
@@ -229,6 +253,7 @@ private:
         const std::size_t first = length < capacity_ - offset ? length : capacity_ - offset;
         std::memcpy(bytes, &storage_[offset], first);
         std::memcpy(bytes + first, storage_, length - first);
+        return advance(at, static_cast<uint32_t>(length));
     }
 
     uint8_t* storage_ = nullptr;
