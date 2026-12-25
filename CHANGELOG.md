@@ -9,7 +9,8 @@ version may change the public API.
 
 ### Added
 
-- NXP i.MX RT chips, on the SparkFun MicroMod Teensy with a WIZnet W5500.
+- NXP i.MX RT boards: the MIMXRT1020-EVK, on lwIP over the RT1021's own
+  Ethernet MAC, and the SparkFun MicroMod Teensy with a WIZnet W5500.
 - `platform::run_main_task()`, which starts an application's main loop on bare metal
   or as a FreeRTOS task. `examples/udp_echo` (formerly `wiznet_udp_echo`),
   `rtps_chatter`, and `rclc_chatter` use it and build for any board with a network.
@@ -21,12 +22,18 @@ version may change the public API.
 
 ### Changed
 
-- Boards are grouped by vendor: `boards/wiznet/w5100s-evb-pico2`.
-  `ROSETTE_BOARD` names are unchanged, and a project's own `ROSETTE_BOARD_DIRS` may keep its boards one level deep.
+- Boards are grouped by vendor: `boards/wiznet/w5100s-evb-pico2`,
+  `boards/nxp/mimxrt1020-evk`. `ROSETTE_BOARD` names are unchanged, and a project's
+  own `ROSETTE_BOARD_DIRS` may keep its boards one level deep.
 - **Breaking:** `ROSETTE_BOARD_COMMON` is `wiznet` for every board with a WIZnet chip
   (formerly `rp2_wiznet`), and names the folder `boards/wiznet/`. There is no
   `boards/common/`: the RP2 `FreeRTOSConfig.h` is in `ports/chip/rp2/freertos/`.
 - A build that names no `CMAKE_BUILD_TYPE` is a Release build.
+
+### Removed
+
+- **Breaking:** the `freertos_tcp` network port, which no image could link. Boards with
+  an Ethernet MAC of their own use `ROSETTE_NET_STACK=lwip`.
 
 ## [0.2.0] - 2026-12-24
 

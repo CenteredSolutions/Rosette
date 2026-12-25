@@ -257,14 +257,16 @@ struct NetworkBufferUse {
  * socket, queued to send, or (with a zero-copy MAC) posted to the receive
  * ring, so a peak at the count means frames were dropped for want of one.
  *
- * @return The pool's size and peak, and the datagrams dropped for want of socket
- *   receive memory. Size and peak are zero where no pool is shared: on the WIZnet chips, whose
- * buffers are the chip's own; and on a host.
+ * @return The pool's size and peak, and the datagrams the sockets' receive
+ *   rings dropped (rosette/net/datagram_ring.hpp). Size and peak are zero
+ *   where no pool is shared: on lwIP, whose frames stay in the driver's own
+ *   ring; on the WIZnet chips, whose buffers are the chip's own; and on a
+ *   host.
  *
  * Verification:
  * - Correct means: peak never decreases, and reaches count while a flood
  *   outruns the stack.
- * - Covered by: examples/udp_echo (the memory status
+ * - Covered by: examples/udp_echo on the MIMXRT1020-EVK (the memory status
  *   line after a ping flood).
  */
 NetworkBufferUse board_network_buffer_use() noexcept;

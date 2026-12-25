@@ -9,7 +9,8 @@ Architecture:
     asked from the firmware's status port (UDP 8) unless given with --ipv6.
 
     1. ICMP echo (`ping` / `ping -6`). The board's network answers these
-       below the firmware (a WIZnet chip in silicon), so a reply proves the address is configured and neighbor
+       below the firmware (a WIZnet chip in silicon, lwIP in the network
+       task), so a reply proves the address is configured and neighbor
        discovery (ARP or IPv6 ND) resolves it.
     2. UDP echo (RFC 862, port 7). Datagrams of up to 1024 octets go to the
        firmware, which returns each one. A reply proves the receive path, the

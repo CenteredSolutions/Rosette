@@ -12,9 +12,7 @@
  * Key choices and rationale:
  *   - configTICK_RATE_HZ = 1000: 1 ms tick granularity matches RTPS timing
  *     constants (nackResponseDelay, heartbeatPeriod) which are expressed in ms.
- *   - configTOTAL_HEAP_SIZE: FreeRTOS+TCP allocates its own buffer pool from
- *     the heap.  Allow enough for ipconfigNUM_NETWORK_BUFFER_DESCRIPTORS
- *     buffers (typically 1536 bytes each) plus task stacks.
+ *   - configTOTAL_HEAP_SIZE: task stacks and kernel objects.
  *   - configUSE_MUTEXES = 1: required for StatefulWriter / StatefulReader locks.
  *   - configUSE_TASK_NOTIFICATIONS = 1: required for write_reliable() blocking.
  *   - configSUPPORT_PICO_SYNC_INTEROP / _TIME_INTEROP = 1: an SDK mutex or
@@ -27,10 +25,6 @@
  */
 
 #pragma once
-
-/* FreeRTOS+TCP's FreeRTOSIPConfigDefaults.h checks this name to confirm the
- * kernel configuration was included first. */
-#define FREERTOS_CONFIG_H
 
 #include "board_config.h" /* BOARD_IS_RP2350 for port selection */
 
@@ -72,10 +66,9 @@
 #define configUSE_TIME_SLICING 1
 
 // ── Heap ──────────────────────────────────────────────────────────────────────
-// heap_4 provides first-fit with block merging — best for FreeRTOS+TCP.
+// heap_4 provides first-fit with block merging.
 #define configHEAP_IMPLEMENTATION 4
-// 64 KB: enough for FreeRTOS+TCP buffers + task stacks.
-// Increase if ipconfigNUM_NETWORK_BUFFER_DESCRIPTORS > 8.
+// Task stacks and kernel objects, with room for the application's own.
 #define configTOTAL_HEAP_SIZE ((size_t)(64 * 1024))
 
 // ── Mutexes and synchronisation ───────────────────────────────────────────────
@@ -127,7 +120,7 @@
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY \
     (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 
-// ── Required by FreeRTOS+TCP ──────────────────────────────────────────────────
+// ── Allocation and tick width ─────────────────────────────────────────────────
 #define configSUPPORT_DYNAMIC_ALLOCATION 1
 #define configSUPPORT_STATIC_ALLOCATION 0
 #define configUSE_16_BIT_TICKS 0

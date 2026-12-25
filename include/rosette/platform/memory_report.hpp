@@ -40,7 +40,7 @@ namespace rosette::platform {
  * - Correct means: each figure is the one the contract function returned at
  *   the time of the call, and the text never overruns @p cap.
  * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports);
- *   examples/udp_echo prints it every five seconds.
+ *   examples/udp_echo on the MIMXRT1020-EVK prints it every five seconds.
  *
  * Example:
  * @code{.cpp}

@@ -75,7 +75,7 @@ agent backend: finding the agent, pinging it, and reconnecting.
  ─────────────────────────────── rmw ABI
  rmw_rosette          entity pools, CDR, services, graph, take rings
  rosette::rtps        SPDP/SEDP, StatefulWriter/Reader, DATA_FRAG, buffer pool
- rosette::net         SocketProvider: POSIX │ WIZnet hardware UDP │ FreeRTOS+TCP
+ rosette::net         SocketProvider: POSIX │ WIZnet hardware UDP │ lwIP
  rosette::platform    OS (posix │ freertos │ baremetal) × chip (host │ rp2)
  boards/<vendor>/<name>  pins, chip, Pico SDK board
 ```
@@ -96,12 +96,14 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 | `micromod-teensy-w5500` | i.MX RT1062 | W5500 | SPI | | – |
+| `mimxrt1020-evk` | i.MX RT1021 | on-chip ENET, lwIP | RMII | ✔ | `udp_echo`, `rtps_chatter`, `rclc_chatter` |
 
 Every RP2040 and RP2350 board builds every firmware example and runs bare
-metal. The Teensy builds `udp_echo` and `rtps_chatter`. Every RP2 board also
-builds `udp_echo` on FreeRTOS, with one settings line
-([configuration](docs/configuration.md#freertos)); the FreeRTOS images have
-not been run on these boards. "Verified on
+metal. The Teensy builds `udp_echo` and `rtps_chatter` on bare metal, and the
+MIMXRT1020-EVK those and `rclc_chatter`, on bare metal or FreeRTOS. Every RP2 board also builds
+`udp_echo` on FreeRTOS, with one settings line
+([configuration](docs/configuration.md#freertos)); the RP2 boards'
+FreeRTOS images have not been run. "Verified on
 hardware" names the examples run on the board against stock ROS 2, or for
 `udp_echo` against a Linux host; an image not listed links and has not
 been run. The W6300 has no `SEND_MAC` command, so whether it addresses RTPS
@@ -210,8 +212,8 @@ starting your own firmware project.
   not resolved, and depth is capped by the history pool), and
   `ignore_local_publications` is not applied.
 - **Network stacks.** Boards use WIZnet hardware sockets, and hosts use BSD
-  sockets. The FreeRTOS+TCP port compiles but no board links it, and there is
-  no lwIP port ([PORTING.md](PORTING.md#port-status)).
+  sockets; the MIMXRT1020-EVK runs lwIP over its own Ethernet MAC
+  ([PORTING.md](PORTING.md#port-status)).
 
 Each limitation is tracked against the upstream ROS 2 conformance suites in
 `rmw_rosette/test/conformance_known_failures_<distro>.txt`, and described in
@@ -264,8 +266,8 @@ specification. The Pico SDK board headers keep their BSD-3-Clause license.
 
 Firmware images also link dependencies under their own licenses: the Raspberry
 Pi Pico SDK and littlefs (BSD-3-Clause), the micro-ROS C client stack (`rcl`,
-`rclc`, Micro XRCE-DDS Client; Apache-2.0), and the FreeRTOS kernel and
-FreeRTOS+TCP (MIT) on boards that use them. Whoever distributes a firmware
+`rclc`, Micro XRCE-DDS Client; Apache-2.0), lwIP
+(BSD-3-Clause) and the FreeRTOS kernel (MIT) on boards that use them. Whoever distributes a firmware
 image carries those notices with it.
 
 ## Development and intellectual property
