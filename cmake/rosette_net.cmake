@@ -7,7 +7,7 @@
 # address management, SNTP) and the IP stack the board selected.
 #
 # Inputs:
-#   ROSETTE_NET_STACK  a network port: wiznet | freertos_tcp | posix | ... A name
+#   ROSETTE_NET_STACK  a network port: wiznet | lwip | posix | ... A name
 #                      is a port when ports/net/<name>/port.cmake exists here or
 #                      under ROSETTE_PORT_DIRS (cmake/rosette_ports.cmake)
 #   ROSETTE_ROOT       repository root (defaults to this file's parent directory)

@@ -17,7 +17,7 @@ namespace rosette::net {
  * waiting for configuration, has a usable address, or failed to acquire one.
  * The exact mechanism varies by provider: a POSIX test harness may begin with
  * a static address, a WIZnet board may run an explicit DHCP client, and a
- * future stack may observe callback-driven state from FreeRTOS+TCP or lwIP —
+ * future stack may observe callback-driven state from lwIP —
  * this one small enum is the common vocabulary for all of them.
  */
 enum class AddressPhase : uint8_t {
