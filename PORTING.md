@@ -134,5 +134,6 @@ fails there as a link error, not only as an include finding.
   contract gains a recursive mutex or the device takes the lock once per public call and the bus never does.
 - **lwIP** (`ports/net/lwip/`): runs on the task that makes the socket calls, with or without an RTOS. A board
   implements the four hooks of `board_netif.hpp` over its driver, or over the lwIP netif its chip vendor ships.
-  `boards/host/linux-tap` does it over a Linux TAP device, and `tests/lwip_tap/run_lwip_tap.py` tests the port there;
-  the MIMXRT1020-EVK runs it on the i.MX RT1021 (docs/design/imxrt_enet_lwip.md).
+  `boards/host/linux-tap` does it over a Linux TAP device, and `tests/lwip_tap` tests the port there, against
+  the Linux IP stack and stock ROS 2 middleware ([tests/lwip_tap/README.md](tests/lwip_tap/README.md)); the
+  MIMXRT1020-EVK runs it on the i.MX RT1021 (docs/design/imxrt_enet_lwip.md).
