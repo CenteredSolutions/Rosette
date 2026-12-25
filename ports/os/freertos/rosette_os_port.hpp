@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "FreeRTOS.h"
@@ -111,6 +112,10 @@ public:
     /// @brief Clears a pending signal without waiting; returns whether one was pending.
     bool consume() noexcept { return xSemaphoreTake(handle_, 0) == pdTRUE; }
 
+    /// @brief The binary semaphore underneath, for FreeRTOS code that gives it directly;
+    /// giving it is signal().
+    SemaphoreHandle_t native_handle() const noexcept { return handle_; }
+
 private:
 #if configSUPPORT_STATIC_ALLOCATION
     StaticSemaphore_t storage_{};
@@ -124,6 +129,125 @@ private:
 inline void sleep_ms(uint32_t ms) noexcept {
     const TickType_t ticks = pdMS_TO_TICKS(ms);
     vTaskDelay((ticks == 0 && ms > 0) ? 1 : ticks);  // never round a real delay to a no-op
+}
+
+/// Stack of the task run_main_task() creates, in words; a board may set it in FreeRTOSConfig.h.
+#ifndef ROSETTE_FREERTOS_MAIN_STACK_WORDS
+#  define ROSETTE_FREERTOS_MAIN_STACK_WORDS 2048u
+#endif
+
+/**
+ * @brief Runs @p entry, the application's main loop, as a FreeRTOS task, and starts the scheduler.
+ *
+ * The task has ROSETTE_FREERTOS_MAIN_STACK_WORDS of stack from the kernel's
+ * heap and the priority just above idle, so an application's own tasks preempt it. With two cores
+ * it runs on core 0. If @p entry returns, its task is deleted. Never returns: the scheduler runs
+ * from here on, and if it cannot start (no heap for the idle task) the kernel's malloc-failed hook
+ * halts with a message first.
+ *
+ * @param[in] entry The application's main loop.
+ *
+ * Verification:
+ * - Correct means: @p entry runs with the scheduler started, so its
+ *   sleep_ms() and Event waits block in the kernel.
+ * - Covered by: tests/platform/platform_contract_test.cpp (EventCrossTask).
+ *
+ * References: FreeRTOS xTaskCreate(), vTaskStartScheduler().
+ */
+inline void run_main_task(void (*entry)()) noexcept {
+    static void (*main_entry)() = nullptr;
+    main_entry = entry;
+    TaskHandle_t main_task = nullptr;
+    (void)xTaskCreate(
+        [](void*) {
+            main_entry();
+            vTaskDelete(nullptr);
+        },
+        "main", ROSETTE_FREERTOS_MAIN_STACK_WORDS, nullptr, tskIDLE_PRIORITY + 1, &main_task);
+
+#if configNUMBER_OF_CORES > 1
+    // The task that enables a network chip's interrupt is the one that makes
+    // its socket calls; pinning keeps both on core 0, leaving core 1 to the
+    // application's own tasks.
+    if (main_task != nullptr) {
+        vTaskCoreAffinitySet(main_task, 1u << 0);
+    }
+#endif
+
+    vTaskStartScheduler();
+    for (;;) {
+    }
+}
+
+/**
+ * @brief The kernel heap (heap_4, configTOTAL_HEAP_SIZE) and the most of it ever allocated.
+ *
+ * Task stacks, queues, and semaphores come from this heap.
+ *
+ * @return configTOTAL_HEAP_SIZE and that size less heap_4's minimum ever free;
+ *   the peak counts heap_4's block headers and its alignment of the heap start.
+ *
+ * Verification:
+ * - Correct means: peak equals configTOTAL_HEAP_SIZE minus
+ *   xPortGetMinimumEverFreeHeapSize(), so it never decreases and grows by at
+ *   least N after an allocation of N octets that sets a new minimum.
+ * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports).
+ *
+ * References: FreeRTOS heap_4.c, xPortGetMinimumEverFreeHeapSize().
+ */
+inline RegionUse rtos_heap_use() noexcept {
+    return {configTOTAL_HEAP_SIZE, configTOTAL_HEAP_SIZE - xPortGetMinimumEverFreeHeapSize()};
+}
+
+/// Most tasks visit_task_stacks() reports; their status records sit on the caller's stack.
+inline constexpr std::size_t kMaxReportedTasks = 16u;
+
+/**
+ * @brief Calls @p visitor with each task's stack size and the most of it the task has used.
+ *
+ * Reads every task's status in one kernel call (uxTaskGetSystemState()), so
+ * the set is consistent, then calls the visitor outside the kernel for each.
+ * A task's peak is its stack size less the kernel's high-water mark, the
+ * least free stack the task has had. Needs configUSE_TRACE_FACILITY and
+ * configRECORD_STACK_HIGH_ADDRESS (the stack's top) in FreeRTOSConfig.h;
+ * without them it reports nothing.
+ *
+ * The status records, kMaxReportedTasks of them (about 50 octets each), sit
+ * on the caller's stack: call it from a task with room for them.
+ *
+ * @param[in] visitor Called once per task, in the kernel's order; the name is
+ *   valid only during the call.
+ * @param[in] context Passed through to @p visitor.
+ * @return The number of tasks reported; 0 when the kernel is built without
+ *   the two settings, or when more than kMaxReportedTasks tasks exist.
+ *
+ * Verification:
+ * - Correct means: one call per task, each with 0 < peak <= reserved and
+ *   reserved equal to the depth the task was created with, within one word of
+ *   the kernel's stack alignment.
+ * - Covered by: tests/platform/platform_contract_test.cpp (MemoryReports).
+ *
+ * References: FreeRTOS uxTaskGetSystemState(), TaskStatus_t.
+ */
+inline std::size_t visit_task_stacks(TaskStackVisitor visitor, void* context) noexcept {
+#if (configUSE_TRACE_FACILITY == 1) && (configRECORD_STACK_HIGH_ADDRESS == 1)
+    TaskStatus_t tasks[kMaxReportedTasks];
+    const UBaseType_t count = uxTaskGetSystemState(tasks, kMaxReportedTasks, nullptr);
+    for (UBaseType_t i = 0u; i < count; ++i) {
+        const TaskStatus_t& task = tasks[i];
+        const std::size_t words =
+            static_cast<std::size_t>(task.pxEndOfStack - task.pxStackBase) + 1u;
+        const std::size_t free_words = task.usStackHighWaterMark;
+        visitor(context, task.pcTaskName,
+                RegionUse{words * sizeof(StackType_t), (words - free_words) * sizeof(StackType_t)});
+    }
+
+    return count;
+#else
+    (void)visitor;
+    (void)context;
+    return 0u;
+#endif
 }
 
 }  // namespace rosette::platform
