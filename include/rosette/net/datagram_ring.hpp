@@ -205,6 +205,11 @@ private:
 
     /// @brief Copies `length` octets into the ring at index `at`, wrapping once.
     void write(uint32_t at, const void* source, std::size_t length) noexcept {
+        // An empty datagram may come with a null pointer, which memcpy() does not accept.
+        if (length == 0u) {
+            return;
+        }
+
         const uint32_t offset = at % capacity_;
         const auto* bytes = static_cast<const uint8_t*>(source);
         const std::size_t first = length < capacity_ - offset ? length : capacity_ - offset;
@@ -214,6 +219,11 @@ private:
 
     /// @brief Copies `length` octets out of the ring at index `at`, wrapping once.
     void read(uint32_t at, void* destination, std::size_t length) const noexcept {
+        // An empty datagram may come with a null pointer, which memcpy() does not accept.
+        if (length == 0u) {
+            return;
+        }
+
         const uint32_t offset = at % capacity_;
         auto* bytes = static_cast<uint8_t*>(destination);
         const std::size_t first = length < capacity_ - offset ? length : capacity_ - offset;
