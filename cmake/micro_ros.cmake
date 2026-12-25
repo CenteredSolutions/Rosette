@@ -210,9 +210,19 @@ else()
         "Set ROSETTE_MICRO_ROS_SETUP_PATH or enable ROSETTE_MICRO_ROS_FETCH_SETUP.")
 endif()
 
+# The stack is compiled for the image's CPU. A chip port whose toolchain file
+# names its CPU flags (ROSETTE_CHIP_CPU_FLAGS) supplies them, and its newlib
+# clock_gettime() serves rcutils' stock time source (time_unix.c). Bare newlib
+# declares CLOCK_MONOTONIC only under _POSIX_MONOTONIC_CLOCK, so the stack is
+# given newlib's value for it, as micro-ROS's own bare-metal toolchains do;
+# the chip ports' clock_gettime() reports the monotonic clock for every id.
+# The Pico SDK names no CPU flags, so the RP2 CPUs are listed here, with
+# rcutils reading the Pico SDK timer.
 set(_rosette_micro_ros_arch_flags "")
 set(ROSETTE_MICRO_ROS_USE_PICO_TIME OFF)
-if(RTPS_PROCESSOR STREQUAL "RP2040" OR PICO_PLATFORM STREQUAL "rp2040")
+if(DEFINED ROSETTE_CHIP_CPU_FLAGS)
+    set(_rosette_micro_ros_arch_flags "${ROSETTE_CHIP_CPU_FLAGS} -DCLOCK_MONOTONIC=4")
+elseif(RTPS_PROCESSOR STREQUAL "RP2040" OR PICO_PLATFORM STREQUAL "rp2040")
     set(_rosette_micro_ros_arch_flags "-mcpu=cortex-m0plus -mthumb")
     set(ROSETTE_MICRO_ROS_USE_PICO_TIME ON)
 elseif(RTPS_PROCESSOR STREQUAL "RP2350" OR PICO_PLATFORM MATCHES "^rp2350(-arm-s)?$")

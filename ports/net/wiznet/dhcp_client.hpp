@@ -18,7 +18,7 @@
  * the background, and keep its leased address through a renewal.
  *
  * Only the hardware-socket chips need it: they offload UDP but not DHCP. A
- * board on an IP stack that runs its own DHCP (FreeRTOS+TCP, lwIP) reports
+ * board on an IP stack that runs its own DHCP (lwIP) reports
  * that stack's addressing through an observer provider instead
  * (`net/freertos/address_provider.hpp`). The client depends only on the
  * `SocketProvider` interface, not on a chip template, so it is compiled once
