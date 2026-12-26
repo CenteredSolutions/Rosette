@@ -29,19 +29,20 @@
 #   | .text  (excludes          |        | .data                       |
 #   |   libfreertos_kernel.a,   |        |   .time_critical*           |
 #   |   *message_parser.cpp.o*  |  copy  |   named kernel functions    |
-#   |   ...)                    | -----> |   other .text (excludes     |
-#   +---------------------------+  crt0  |     libfreertos_kernel.a):  |
-#   | .data load image          |        |     message_parser.cpp.o,   |
+#   |   ...)                    | -----> |   message_parser.cpp.o, ... |
+#   +---------------------------+  crt0  |   other .text (excludes     |
+#   | .data load image          |        |     libfreertos_kernel.a):  |
 #   +---------------------------+        |     libgcc, ...             |
 #   | .freertos_kernel_text     |        |   .data                     |
 #   |   rest of the library     |        +-----------------------------+
 #   +---------------------------+
 # @endverbatim
 #
-# An object file the .text rule excludes lands in .data through the SDK's own
+# What the .text rule excludes lands in .data through the SDK's own
 # `*(.text*)` rule there, the one that already holds libgcc. A library with
 # named functions is excluded from both rules: its named sections are listed
-# in .data, and the rest of it goes to .<library>_text, which follows the
+# in .data, ahead of that rule, and so is every whole object file, which may be
+# one of that library's. The rest of it goes to .<library>_text, which follows the
 # .data and .tdata load images, so the one contiguous copy crt0 makes
 # (__etext to __data_start__.. __data_end__) is unchanged. Objects from other
 # libraries that the library compiles in keep their .time_critical sections in
@@ -143,6 +144,10 @@ function(_rosette_rp2_place_ram_code target)
     list(JOIN _sections " " _sections)
     string(APPEND _named "        ${_archive}(${_sections})\n")
     string(APPEND _rest "    .${_library}_text : {\n        ${_archive}(.text*)\n    } > FLASH\n")
+  endforeach()
+
+  foreach(_object IN LISTS _objects)
+    string(APPEND _named "        ${_object}(.text*)\n")
   endforeach()
 
   set(_excluded ${_archives} ${_objects})
