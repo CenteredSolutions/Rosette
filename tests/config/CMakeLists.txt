@@ -21,6 +21,7 @@ foreach(test_case
         command_line_sets_other_settings
         no_settings_file
         settings_file_from_another_path
+        ram_code_set_by_the_project
         board_found_in_project_folders)
     add_test(NAME config.${test_case}
              COMMAND ${CMAKE_COMMAND}

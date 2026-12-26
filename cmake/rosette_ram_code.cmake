@@ -37,6 +37,13 @@
 
 include_guard(GLOBAL)
 
+# A project may set ROSETTE_RAM_CODE, to no groups too, as a normal variable
+# that declaring the cache entry below must not remove (CMP0126 NEW).
+# include() scopes this to the file.
+if(POLICY CMP0126)
+  cmake_policy(SET CMP0126 NEW)
+endif()
+
 # A board's board.cmake may set ROSETTE_RAM_CODE_DEFAULT to the groups its
 # chip has RAM for; -DROSETTE_RAM_CODE overrides it.
 if(NOT DEFINED ROSETTE_RAM_CODE_DEFAULT)
