@@ -30,6 +30,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include "FreeRTOS.h"
 #include "rosette_chip_port.hpp"
@@ -141,9 +143,10 @@ inline void sleep_ms(uint32_t ms) noexcept {
  *
  * The task has ROSETTE_FREERTOS_MAIN_STACK_WORDS of stack from the kernel's
  * heap and the priority just above idle, so an application's own tasks preempt it. With two cores
- * it runs on core 0. If @p entry returns, its task is deleted. Never returns: the scheduler runs
- * from here on, and if it cannot start (no heap for the idle task) the kernel's malloc-failed hook
- * halts with a message first.
+ * it runs on core 0, or on either where configUSE_CORE_AFFINITY is 0. If @p entry returns, its task
+ * is deleted. Never returns: the scheduler runs from here on. If the kernel's heap has no room for
+ * this task or the idle task, the malloc-failed hook halts, or without that hook this function
+ * prints the cause and halts.
  *
  * @param[in] entry The application's main loop.
  *
@@ -158,23 +161,25 @@ inline void run_main_task(void (*entry)()) noexcept {
     static void (*main_entry)() = nullptr;
     main_entry = entry;
     TaskHandle_t main_task = nullptr;
-    (void)xTaskCreate(
+    const BaseType_t created = xTaskCreate(
         [](void*) {
             main_entry();
             vTaskDelete(nullptr);
         },
         "main", ROSETTE_FREERTOS_MAIN_STACK_WORDS, nullptr, tskIDLE_PRIORITY + 1, &main_task);
 
-#if configNUMBER_OF_CORES > 1
-    // The task that enables a network chip's interrupt is the one that makes
-    // its socket calls; pinning keeps both on core 0, leaving core 1 to the
-    // application's own tasks.
-    if (main_task != nullptr) {
+    // Without the main task the scheduler would idle for ever, with nothing to say why.
+    if (created == pdPASS) {
+#if configNUMBER_OF_CORES > 1 && configUSE_CORE_AFFINITY
+        // The task that enables a network chip's interrupt is the one that makes
+        // its socket calls; pinning keeps both on core 0, leaving core 1 to the
+        // application's own tasks.
         vTaskCoreAffinitySet(main_task, 1u << 0);
-    }
 #endif
+        vTaskStartScheduler();
+    }
 
-    vTaskStartScheduler();
+    std::printf("[freertos] no heap for the main or idle task; see configTOTAL_HEAP_SIZE\n");
     for (;;) {
     }
 }
@@ -206,13 +211,16 @@ inline constexpr std::size_t kMaxReportedTasks = 16u;
  * @brief Calls @p visitor with each task's stack size and the most of it the task has used.
  *
  * Reads every task's status in one kernel call (uxTaskGetSystemState()), so
- * the set is consistent, then calls the visitor outside the kernel for each.
+ * the set is consistent, then calls the visitor for each with the scheduler
+ * running. The kernel's records point at the names inside the tasks, and a
+ * task may be deleted by then, so the names are copied with the scheduler
+ * suspended.
  * A task's peak is its stack size less the kernel's high-water mark, the
  * least free stack the task has had. Needs configUSE_TRACE_FACILITY and
  * configRECORD_STACK_HIGH_ADDRESS (the stack's top) in FreeRTOSConfig.h;
  * without them it reports nothing.
  *
- * The status records, kMaxReportedTasks of them (about 50 octets each), sit
+ * The status records and names, kMaxReportedTasks of each (about 70 octets a task), sit
  * on the caller's stack: call it from a task with room for them.
  *
  * @param[in] visitor Called once per task, in the kernel's order; the name is
@@ -232,13 +240,20 @@ inline constexpr std::size_t kMaxReportedTasks = 16u;
 inline std::size_t visit_task_stacks(TaskStackVisitor visitor, void* context) noexcept {
 #if (configUSE_TRACE_FACILITY == 1) && (configRECORD_STACK_HIGH_ADDRESS == 1)
     TaskStatus_t tasks[kMaxReportedTasks];
+    char names[kMaxReportedTasks][configMAX_TASK_NAME_LEN];
+    vTaskSuspendAll();
     const UBaseType_t count = uxTaskGetSystemState(tasks, kMaxReportedTasks, nullptr);
+    for (UBaseType_t i = 0u; i < count; ++i) {
+        std::memcpy(names[i], tasks[i].pcTaskName, sizeof(names[i]));
+    }
+
+    (void)xTaskResumeAll();
     for (UBaseType_t i = 0u; i < count; ++i) {
         const TaskStatus_t& task = tasks[i];
         const std::size_t words =
             static_cast<std::size_t>(task.pxEndOfStack - task.pxStackBase) + 1u;
         const std::size_t free_words = task.usStackHighWaterMark;
-        visitor(context, task.pcTaskName,
+        visitor(context, names[i],
                 RegionUse{words * sizeof(StackType_t), (words - free_words) * sizeof(StackType_t)});
     }
 

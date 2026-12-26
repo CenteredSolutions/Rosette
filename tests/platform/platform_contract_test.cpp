@@ -358,7 +358,7 @@ int main() {
 /// waits block in the scheduler; the run repeats every few seconds so a
 /// terminal that opens the console late still sees a result.
 int main() {
-    xTaskCreate(
+    const BaseType_t created = xTaskCreate(
         [](void*) {
             for (;;) {
                 run_contract();
@@ -366,7 +366,10 @@ int main() {
             }
         },
         "contract", 1024u, nullptr, tskIDLE_PRIORITY + 2, nullptr);
-    vTaskStartScheduler();
+    if (created == pdPASS) {
+        vTaskStartScheduler();
+    }
+
     std::printf("platform contract: the scheduler did not start\n");
     return EXIT_FAILURE;
 }

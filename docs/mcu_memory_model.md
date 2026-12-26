@@ -529,9 +529,12 @@ grep -A1 '^s_' probe.s
 **Reservations at run time**: `rosette::platform::format_memory_report()`
 (`rosette/platform/memory_report.hpp`) writes each reservation's peak against
 its size, from the platform contract's `main_stack_use()` (painted at boot),
-`c_heap_use()`, `rtos_heap_use()`, and `visit_task_stacks()`; a region the
-platform does not track is left out, and a FreeRTOS build adds the kernel heap
-and each task's stack. `net::board_network_buffer_use()` adds the network
+`c_heap_use()`, `rtos_heap_use()`, and `visit_task_stacks()`. A region the
+platform does not track is left out: the RP2 port tracks neither the main stack
+nor the C heap, so a bare-metal RP2 image reports nothing. A FreeRTOS build adds
+the kernel heap, and each task's stack when `FreeRTOSConfig.h` sets
+`configUSE_TRACE_FACILITY` and `configRECORD_STACK_HIGH_ADDRESS` to 1 (the RP2
+one leaves them off). `net::board_network_buffer_use()` adds the network
 buffers of an IP stack that shares a pool. Run a representative workload, read the
 peaks, and size each reservation from them with margin. `examples/udp_echo`
 prints the report every five seconds and answers it on UDP port 8:
