@@ -150,7 +150,11 @@ Read on boards whose `ROSETTE_BOARD_COMMON` is `rp2_wiznet`.
 
 ## rmw_rosette limits
 
-Every table and pool `rmw_rosette` uses is sized from these.
+Every table and pool `rmw_rosette` uses is sized from these. A limit reserves
+address space, not work: a scan costs the entries in use. On a microcontroller a
+table's whole capacity is static RAM. On Linux a table takes memory only as
+entries are added, so a POSIX host build defaults to limits for a robot's whole
+graph, listed at the top of `rmw_rosette/cmake/rmw_rosette_capacity.cmake`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
@@ -170,7 +174,7 @@ Every table and pool `rmw_rosette` uses is sized from these.
 | `RMW_ROSETTE_MATCHED_WRITERS` | integer ≥ 1, or empty | | Remote writers matched across all local readers (the WriterProxy pool); empty: every reader at its cap |
 | `RMW_ROSETTE_MATCH_WAITERS` | integer ≥ 0 | `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS` | Matches waiting at once for a proxy their pool or cap refused |
 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | integer ≥ 1 | 64 | Remote writers, and separately remote readers, known from SEDP; when full, one that matches a local endpoint displaces one that does not |
-| `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` | integer ≥ 0, or empty | | Remote participants whose endpoints announce a unicast locator of their own; empty: one per remote participant |
+| `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` | integer ≥ 1, or empty | | Remote participants whose endpoints announce a unicast locator of their own; empty: one per remote participant |
 | `RMW_ROSETTE_MAX_DATAGRAM_SIZE` | octets | `ROSETTE_RTPS_MAX_DATAGRAM_SIZE` | Largest UDP datagram sent or received; larger samples go as DATA_FRAG |
 | `RMW_ROSETTE_MAX_SAMPLE_SIZE` | octets, at most 65532 | 4096 | Largest serialized message, request, or reply; larger ones are refused on publish and dropped on receipt |
 | `RMW_ROSETTE_MAX_PENDING_CHANGES` | integer ≥ 1 | 10 | Deepest KEEP_LAST history a subscription, service, or client keeps between takes |

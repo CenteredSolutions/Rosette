@@ -306,6 +306,100 @@ static bool tc_sedp_8_5_4_2_004(std::string& err) {
     return true;
 }
 
+static_assert(RTPS_MAX_REMOTE_LOCATOR_LISTS >= 3,
+              "TC-SEDP-8.5.4.2-005 needs two lists of one participant and one of another");
+
+// §8.5.4.2 capacity: an endpoint that completes a match with every locator
+// list taken frees an origin of a participant in no match before another
+// origin of a participant in one, though that origin's own endpoints are in
+// none.
+static bool tc_sedp_8_5_4_2_005(std::string& err) {
+    Fixture f{};
+    const Guid local_writer = make_guid(0x01u, 1u);
+    EndpointMatchTable t(on_match, on_unmatch, &f);
+    t.set_local_prefix(local_writer.prefix);
+    t.add_writer(make_writer(local_writer, "rt/estop", nullptr));
+
+    // Taken first, so the first origin without a match would be this one.
+    const Locator sibling = make_udpv4_locator(0xC0A80170u, 7411u);
+    t.add_reader(make_reader(make_guid(0x50u, 3u), "rt/sibling", &sibling));
+    const Locator in_use = make_udpv4_locator(0xC0A80171u, 7411u);
+    t.add_reader(make_reader(make_guid(0x50u, 2u), "rt/estop", &in_use));
+    for (uint8_t i = 2; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
+        const Locator own = make_udpv4_locator(0xC0A80170u + i, 7411u);
+        t.add_reader(make_reader(make_guid(static_cast<Octet>(0x50u + i), 2u), "rt/rosout", &own));
+    }
+
+    CHECK(f.matches == 1, "the participant's estop reader is matched");
+
+    const Locator spare = make_udpv4_locator(0xC0A801A0u, 7411u);
+    t.add_reader(make_reader(make_guid(0x70u, 2u), "rt/estop", &spare));
+    CHECK(f.matches == 2, "a reader with its own locators that completes a match is admitted");
+    CHECK(t.count("rt/rosout", false) == RTPS_MAX_REMOTE_LOCATOR_LISTS - 3u,
+          "the origin of a participant in no match is freed");
+    CHECK(t.count("rt/sibling", false) == 1u,
+          "the unmatched reader of the participant in a match is kept");
+    return true;
+}
+
+// §8.5.4.2 capacity: with every locator list held by one participant that is
+// in a match, a reader that completes another match still gets a list: the
+// one of an endpoint of that participant that is in no match.
+static bool tc_sedp_8_5_4_2_006(std::string& err) {
+    Fixture f{};
+    const Guid local_writer = make_guid(0x01u, 1u);
+    EndpointMatchTable t(on_match, on_unmatch, &f);
+    t.set_local_prefix(local_writer.prefix);
+    t.add_writer(make_writer(local_writer, "rt/estop", nullptr));
+
+    for (uint8_t i = 0; i < RTPS_MAX_REMOTE_LOCATOR_LISTS; ++i) {
+        const Locator own = make_udpv4_locator(0xC0A80170u + i, 7411u);
+        t.add_reader(make_reader(make_guid(0x50u, static_cast<Octet>(i + 1u)),
+                                 i == 0u ? "rt/estop" : "rt/sibling", &own));
+    }
+
+    CHECK(f.matches == 1, "one reader of the participant is matched");
+
+    const Locator spare = make_udpv4_locator(0xC0A801A0u, 7411u);
+    t.add_reader(make_reader(make_guid(0x70u, 1u), "rt/estop", &spare));
+    CHECK(f.matches == 2, "another participant's reader is matched");
+    CHECK(f.unmatches == 0 && t.count("rt/estop", false) == 2u,
+          "the matched reader keeps its list");
+    CHECK(t.count("rt/sibling", false) == RTPS_MAX_REMOTE_LOCATOR_LISTS - 2u,
+          "one unmatched sibling gives up its list");
+    return true;
+}
+
+// §8.5.4.2 capacity: with every origin and every locator list taken, an
+// endpoint that moves to other locators reuses the origin and list it
+// leaves, matched or not, so a match made later reaches it there.
+static bool tc_sedp_8_5_4_2_007(std::string& err) {
+    Fixture f{};
+    const Guid local_reader = make_guid(0x01u, 1u);
+    EndpointMatchTable t(on_match, on_unmatch, &f);
+    t.set_local_prefix(local_reader.prefix);
+
+    for (uint8_t i = 0; i < RTPS_MAX_REMOTE_ORIGINS; ++i) {
+        const Locator own = make_udpv4_locator(0xC0A80170u + i, 7411u);
+        t.add_writer(make_writer(make_guid(static_cast<Octet>(0x20u + i), 1u),
+                                 i == 0u ? "rt/late" : "rt/other",
+                                 i < RTPS_MAX_REMOTE_LOCATOR_LISTS ? &own : nullptr));
+    }
+
+    CHECK(t.count("rt/late", true) + t.count("rt/other", true) == RTPS_MAX_REMOTE_ORIGINS,
+          "every origin is taken, and every list");
+
+    const Locator moved = make_udpv4_locator(0xC0A801A0u, 7411u);
+    t.add_writer(make_writer(make_guid(0x20u, 1u), "rt/late", &moved));
+    CHECK(t.count("rt/late", true) + t.count("rt/other", true) == RTPS_MAX_REMOTE_ORIGINS,
+          "no other endpoint gives anything up");
+
+    t.add_reader(make_reader(local_reader, "rt/late", nullptr));
+    CHECK(f.matches == 1 && f.reported_count == 1u && f.reported_first == moved,
+          "the later match is reported at the locators the writer moved to");
+    return true;
+}
+
 void append_sedp_tests_8_5_4_2_endpoint_locator_lists(std::vector<TestCase>& tests) {
     tests.push_back({"TC-SEDP-8.5.4.2-001",
                      "§8.5.4.2: a remote endpoint addressed at its participant's preferred "
@@ -327,6 +421,20 @@ void append_sedp_tests_8_5_4_2_endpoint_locator_lists(std::vector<TestCase>& tes
                      "their records, whose defaults are rebuilt to the preferred entry, take no "
                      "locator list, and the SPDP refresh restoring the defaults rematches none.",
                      tc_sedp_8_5_4_2_004});
+    tests.push_back({"TC-SEDP-8.5.4.2-005",
+                     "§8.5.4.2 capacity: with every locator list taken, an endpoint completing a "
+                     "match frees an origin of a participant in no match before one of a "
+                     "participant in a match.",
+                     tc_sedp_8_5_4_2_005});
+    tests.push_back({"TC-SEDP-8.5.4.2-006",
+                     "§8.5.4.2 capacity: with every locator list held by a participant in a match, "
+                     "an endpoint completing a match takes the list of one of its endpoints that "
+                     "is in none.",
+                     tc_sedp_8_5_4_2_006});
+    tests.push_back({"TC-SEDP-8.5.4.2-007",
+                     "§8.5.4.2 capacity: with every origin and locator list taken, an endpoint "
+                     "moving to other locators reuses the ones it leaves.",
+                     tc_sedp_8_5_4_2_007});
 }
 
 }  // namespace spec_test

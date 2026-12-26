@@ -373,7 +373,7 @@ public:
     }
 
     /// @brief Number of matched writers (§8.4.7.1 matched_writers).
-    uint8_t matched_writer_count() const noexcept { return writers_.count; }
+    MatchCount matched_writer_count() const noexcept { return writers_.count; }
 
     /**
      * @brief Calls `visit(const Guid&)` with the GUID of each matched writer, in match order.
@@ -394,7 +394,7 @@ public:
     }
 
     /// @brief Writers this reader is always granted proxies for (its floor).
-    uint8_t min_matched_writers() const noexcept { return writers_.floor; }
+    MatchCount min_matched_writers() const noexcept { return writers_.floor; }
 
     // ----------------------------------------------------------
     // ms_until_next_timer()
@@ -409,7 +409,7 @@ public:
     uint32_t ms_until_next_timer(uint32_t now_ms) const noexcept;
 
     /// @brief Most writers this reader can match at once (its cap).
-    uint8_t max_matched_writers() const noexcept { return writers_.cap; }
+    MatchCount max_matched_writers() const noexcept { return writers_.cap; }
 
     /// @brief Whether matched_writer_add() of a new writer would now get a
     /// proxy: below the cap, and below the floor or with an unpromised one free.
@@ -451,7 +451,7 @@ protected:
      * - OMG DDSI-RTPS 2.5 §8.4.7.1 (StatefulReader attributes), §8.4.14
      */
     StatefulReader(const Guid& guid, ReliabilityKind reliability, ITransport& transport,
-                   WriterProxyPool& pool, uint8_t min_writers, uint8_t max_writers,
+                   WriterProxyPool& pool, MatchCount min_writers, MatchCount max_writers,
                    FragmentAssemblyPool& assembly_pool, uint16_t assembly_limit,
                    HeldChangePool& held_pool, uint8_t held_limit, OnChangeAvailable on_change_avail,
                    void* user_data, uint32_t hb_response_ms) noexcept;
@@ -982,7 +982,7 @@ namespace detail {
 /// @brief The private pools of a BoundedStatefulReader, writer proxies,
 /// assembly slots and hold slots, as a base class so they are constructed
 /// before the StatefulReader base that points into them.
-template <uint8_t kMaxWriters>
+template <MatchCount kMaxWriters>
 struct BoundedReaderSlots {
     /// One partial sample per writer the reader matches (KEEP_LAST(1) per
     /// writer), and no more than a participant's user reader may hold.
@@ -1010,9 +1010,9 @@ struct BoundedReaderSlots {
  * logic lives once in StatefulReader (stateful_reader.cpp); this template
  * only adds the pool, so readers of different capacities share all code.
  *
- * @tparam kMaxWriters Most writers matched at once (1-255).
+ * @tparam kMaxWriters Most writers matched at once, at least 1.
  */
-template <uint8_t kMaxWriters>
+template <MatchCount kMaxWriters>
 class BoundedStatefulReader final : private detail::BoundedReaderSlots<kMaxWriters>,
                                     public StatefulReader {
     static_assert(kMaxWriters >= 1u, "a reader must be able to match a writer");
@@ -1083,7 +1083,7 @@ public:
      * @param[in] hb_response_ms  heartbeatResponseDelay in milliseconds (§8.4.7.1).
      */
     SharedPoolStatefulReader(const Guid& guid, ReliabilityKind reliability, ITransport& transport,
-                             WriterProxyPool& pool, uint8_t min_writers, uint8_t max_writers,
+                             WriterProxyPool& pool, MatchCount min_writers, MatchCount max_writers,
                              FragmentAssemblyPool& assembly_pool, uint16_t assembly_limit,
                              HeldChangePool& held_pool, uint8_t held_limit,
                              OnChangeAvailable on_change_avail = nullptr, void* user_data = nullptr,

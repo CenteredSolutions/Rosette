@@ -98,6 +98,10 @@ struct GuardCondition {
 /// allocation per context slot, constructed once at rmw_init() and torn
 /// down once at rmw_context_fini(), not per-message.
 struct Context {
+    // Not defaulted: the pool's `T{}` would then zero the storage below, which
+    // writes every page of the participant's tables, used or not.
+    Context() noexcept {}
+
     alignas(rosette::rtps::SocketUdpTransport) unsigned char transport_storage[sizeof(
         rosette::rtps::SocketUdpTransport)];
     alignas(rosette::rtps::RTPSParticipant) unsigned char participant_storage[sizeof(

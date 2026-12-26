@@ -29,29 +29,49 @@ namespace rmw_rosette {
 template <typename T, std::size_t N>
 class Pool {
 public:
+    Pool() noexcept = default;
+
+    ~Pool() {
+        for (std::size_t i = 0; i < N; ++i) {
+            if (built_[i]) {
+                slot(i).~T();
+            }
+        }
+    }
+
+    Pool(const Pool&) = delete;
+    Pool& operator=(const Pool&) = delete;
+
     /**
-     * @brief Claims and value-initializes one slot from the pool's fixed
-     * storage array.
+     * @brief Claims one slot from the pool's fixed storage array.
      *
      * `rmw_create_*()` entry points across rmw_rosette call this in place
      * of `new` to hand back the backing storage for one entity handle.
      *
-     * Scans `used_` linearly for the first free slot, marks it used, and
-     * resets its storage to `T{}` before returning a pointer to it. Slot
-     * order is not preserved across acquire/release cycles.
+     * Scans `used_` linearly for the first free slot. Slot order is not
+     * preserved across acquire/release cycles. A slot is built the first
+     * time it is claimed, so on a host the slots a process never claims
+     * take no memory.
      *
-     * @return Pointer to a freshly value-initialized `T`, or `nullptr`
-     *   when all `N` slots are in use.
+     * @return Pointer to a value-initialized `T`, or `nullptr` when all `N`
+     *   slots are in use.
      */
     T* acquire() noexcept {
         rosette::platform::LockGuard guard(mutex_);
         for (std::size_t i = 0; i < N; ++i) {
-            if (!used_[i]) {
-                used_[i] = true;
-                reset_in_place(storage_[i]);
-                return &storage_[i];
+            if (used_[i]) {
+                continue;
             }
+
+            if (!built_[i]) {
+                new (storage_[i]) T{};
+                built_[i] = true;
+            }
+
+            used_[i] = true;
+            return &slot(i);
         }
+
         return nullptr;
     }
 
@@ -62,8 +82,9 @@ public:
      * entity's resources (writers, readers, etc.) have already been torn
      * down.
      *
-     * Scans `storage_` linearly for the slot at `obj`'s address, clears
-     * it back to `T{}`, and marks it free.
+     * Scans the slots linearly for the one at `obj`'s address, resets it to
+     * `T{}`, so a handle used after its destruction reads as empty, and
+     * marks it free.
      *
      * @param[in] obj Pointer previously returned by `acquire()` on this
      *   same pool, not already released.
@@ -71,8 +92,12 @@ public:
     void release(T* obj) noexcept {
         rosette::platform::LockGuard guard(mutex_);
         for (std::size_t i = 0; i < N; ++i) {
-            if (&storage_[i] == obj) {
-                reset_in_place(storage_[i]);
+            if (&slot(i) == obj) {
+                // Rebuilt in place: some entities (the context, with its
+                // participant and receive buffer) are far larger than a
+                // stack frame should hold.
+                obj->~T();
+                new (storage_[i]) T{};
                 used_[i] = false;
                 return;
             }
@@ -83,15 +108,10 @@ public:
     static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
-    /// Returns a slot to its value-initialized state without building a
-    /// temporary: some entities (the context, with its participant and
-    /// receive buffer) are far larger than a stack frame should hold.
-    static void reset_in_place(T& slot) noexcept {
-        slot.~T();
-        new (&slot) T{};
-    }
+    T& slot(std::size_t i) noexcept { return *static_cast<T*>(static_cast<void*>(storage_[i])); }
 
-    T storage_[N] = {};
+    alignas(T) unsigned char storage_[N][sizeof(T)];
+    bool built_[N] = {};  ///< Slots that hold a T.
     bool used_[N] = {};
     /// Serializes acquire()/release() across threads and cores; entity
     /// creation and destruction may happen on any thread, even after the

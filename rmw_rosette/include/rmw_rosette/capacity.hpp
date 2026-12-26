@@ -185,9 +185,8 @@ static_assert(RTPS_WRITER_PROXY_POOL
 // The participant reserves every writer slot's floor when it is created, and
 // the ros_discovery_info writer, created right after it, reserves the rest of
 // its floor of one proxy per active peer (RosDiscoveryInfoWriter::create()).
-static_assert(
-    RTPS_MAX_PEERS <= 255 && RTPS_MAX_PEERS >= RTPS_MIN_MATCHES_PER_ENDPOINT,
-    "the ros_discovery_info writer's floor, RTPS_MAX_PEERS, must fit an endpoint's floor");
+static_assert(RTPS_MAX_PEERS >= RTPS_MIN_MATCHES_PER_ENDPOINT,
+              "the ros_discovery_info writer's floor, RTPS_MAX_PEERS, must be a valid floor");
 static_assert(RTPS_READER_PROXY_POOL
                   >= (RTPS_MAX_USER_WRITERS - 1) * RTPS_MIN_MATCHES_PER_ENDPOINT + RTPS_MAX_PEERS,
               "RTPS_READER_PROXY_POOL cannot hold every writer's floor and one ros_discovery_info "

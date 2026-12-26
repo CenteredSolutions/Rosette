@@ -5,6 +5,24 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
+## [Unreleased]
+
+### Changed
+
+- POSIX host builds track a larger graph by default: 320 remote participants and
+  matches per endpoint (from 128), 3072 remote endpoints (from 512), and 2048
+  matched readers and writers (from 1024). A process takes memory only for the
+  participants and endpoints it discovers. Firmware limits are unchanged.
+- `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS`, and
+  `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` may exceed 254. Participants and locator
+  lists together may number 65,534.
+
+### Fixed
+
+- A remote endpoint that announces new locators while the origin and locator-list
+  tables are full reuses the entries it leaves. One in no match used to keep its
+  old locators, and a match made later was sent there.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
