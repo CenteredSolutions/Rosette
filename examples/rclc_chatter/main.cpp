@@ -193,7 +193,7 @@ void destroy_session() {
  *        the network buffers' and the platform's memory use.
  *
  * The buffer and memory lines appear only where the board measures them
- * (stacks and heaps, a shared network-buffer pool); a WIZnet
+ * (the i.MX RT's stacks and heaps, a shared network-buffer pool); a WIZnet
  * board has neither.
  */
 void report(const ros::SessionSupervisor& session) {

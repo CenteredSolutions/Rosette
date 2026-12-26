@@ -47,7 +47,7 @@
  * - Correct means: a firmware image that allocates with `new (std::nothrow)`
  *   links neither `__gxx_personality_v0` nor `_Unwind_RaiseException`.
  * - Covered by: `arm-none-eabi-nm rclc_chatter.elf` on a w5100s-evb-pico2
- *   build lists neither symbol (wiznet and freertos_tcp network stacks).
+ *   build lists neither symbol.
  *
  * References:
  * - ISO/IEC 14882:2017 [new.delete.single] ¶5–7: a program may replace the
