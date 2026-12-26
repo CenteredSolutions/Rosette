@@ -200,9 +200,17 @@ public:
             return InvalidChipVersion{version, Chip::chip_version()};
         }
 
-        // MACRAW gives the whole buffer memory to socket 0; the other sockets
-        // are unused in this mode. Socket 0's buffer spans the region from
-        // offset 0.
+        // MACRAW gives the whole buffer memory to socket 0, whose buffer spans
+        // the region from offset 0. The other sockets are unused, but a reset
+        // gives each 2 KiB: they return it first, since the sizes together may
+        // not exceed the chip's memory.
+        for (socket_type socket = 0; socket < Chip::socket_count(); ++socket) {
+            if (socket != Chip::macraw_socket()) {
+                write_u8(Chip::socket_tx_buffer_size(socket), 0u);
+                write_u8(Chip::socket_rx_buffer_size(socket), 0u);
+            }
+        }
+
         write_u8(Chip::socket_tx_buffer_size(Chip::macraw_socket()), Chip::socket_tx_buffer_kib());
         write_u8(Chip::socket_rx_buffer_size(Chip::macraw_socket()), Chip::socket_rx_buffer_kib());
         buffers_[Chip::macraw_socket()] = SocketBuffer{

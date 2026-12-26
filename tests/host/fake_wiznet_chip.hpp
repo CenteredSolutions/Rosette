@@ -179,6 +179,10 @@ public:
         return static_cast<uint16_t>((u8(a) << 8) | u8(step(a, 1u)));
     }
 
+    /// @brief Socket `s`'s RX / TX buffer size in bytes, 2 KiB until the driver writes one.
+    uint16_t rx_bytes(uint8_t s) const { return buffer_bytes(Chip::socket_rx_buffer_size(s)); }
+    uint16_t tx_bytes(uint8_t s) const { return buffer_bytes(Chip::socket_tx_buffer_size(s)); }
+
 private:
     static constexpr bool kPacked = Chip::per_socket_buffer_blocks();   // W6x00 (offset << 8) | block
 
@@ -203,9 +207,6 @@ private:
         const uint8_t kib = it == mem.end() ? kResetBufferKib : it->second;
         return static_cast<uint16_t>(kib * 1024u);
     }
-
-    uint16_t rx_bytes(uint8_t s) const { return buffer_bytes(Chip::socket_rx_buffer_size(s)); }
-    uint16_t tx_bytes(uint8_t s) const { return buffer_bytes(Chip::socket_tx_buffer_size(s)); }
 
     /// Byte offset of socket `s`'s buffer in the W5100S's shared region: the
     /// chip lays the buffers out back to back in socket order.
