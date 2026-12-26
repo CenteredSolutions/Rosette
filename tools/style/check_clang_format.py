@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
-"""Check changed lines against clang-format, leaving column alignment to the author.
+"""Check changed lines against clang-format, leaving two layout choices to the author.
 
 Architecture:
     `git clang-format --diff` proposes the formatting for lines changed since
@@ -11,6 +11,16 @@ Architecture:
     added lines differ only in the run of spaces between two tokens is
     accepted. Indentation, line breaks, braces, and the presence of a space
     are still enforced.
+
+    The other choice is where a long assignment first breaks. clang-format
+    keeps the first operand beside the `=` and indents the rest to match; no
+    setting of its makes it start the expression on the next line instead:
+
+        const bool fallback =
+            first == Method::dhcp
+            && (second == Method::ipv4_link_local || second == Method::static_ipv4);
+
+    A hunk is accepted when that is all the author did differently.
 
 Usage:
     tools/style/check_clang_format.py --base <commit>
@@ -35,6 +45,24 @@ def _is_alignment_only(hunk):
     removed = [line[1:] for line in hunk if line.startswith("-")]
     added = [line[1:] for line in hunk if line.startswith("+")]
     return _normalize(removed) == _normalize(added)
+
+
+def _indent(line):
+    """Return the number of spaces a line starts with."""
+    return len(line) - len(line.lstrip(" "))
+
+
+def _is_break_after_assignment(hunk):
+    """Return whether a hunk only undoes the author's line break after an `=`."""
+    removed = [line[1:] for line in hunk if line.startswith("-")]
+    added = [line[1:] for line in hunk if line.startswith("+")]
+    if len(removed) < 2 or not removed[0].rstrip().endswith(" ="):
+        return False
+
+    continuation = _indent(removed[0]) + 4
+    return (_indent(removed[1]) == continuation
+            and all(_indent(line) >= continuation for line in removed[2:])
+            and " ".join(removed).split() == " ".join(added).split())
 
 
 def _hunks(diff):
@@ -71,7 +99,8 @@ def main():
         text=True,
         check=False,
     ).stdout
-    failing = [(header, hunk) for header, hunk in _hunks(diff) if not _is_alignment_only(hunk)]
+    failing = [(header, hunk) for header, hunk in _hunks(diff)
+               if not _is_alignment_only(hunk) and not _is_break_after_assignment(hunk)]
     for header, hunk in failing:
         print("\n".join(header + hunk))
 
