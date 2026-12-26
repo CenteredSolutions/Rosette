@@ -74,6 +74,8 @@
 
 #include "locator_ranking.hpp"
 #include "message_builder.hpp"
+#include "slotted_table.hpp"
+#include "table_index.hpp"
 #include "types.hpp"
 
 namespace rosette::rtps {
@@ -261,7 +263,7 @@ struct DiscoveredParticipant {
 // The participant decides who is active (participant_peer_tiers.cpp); the
 // reader keeps the records and the slots. Neither moves while in use: an
 // active slot stays put until its peer is parked or removed, since matched
-// proxies refer to its locator lists.
+// proxies refer to its locator lists. Both live in SlottedTables.
 //
 // References: docs/design/two_tier_peer_table.md.
 // ============================================================
@@ -300,14 +302,22 @@ static_assert((RTPS_BUILTIN_PREEMPTIVE_ACKNACK_ATTEMPTS - 1u) * RTPS_PREEMPTIVE_
               "until it stalls; the default RTPS_BUILTIN_PREEMPTIVE_ACKNACK_ATTEMPTS "
               "always does");
 
-static_assert(RTPS_MAX_KNOWN_PEERS >= RTPS_MAX_PEERS && RTPS_MAX_KNOWN_PEERS < 256,
-              "RTPS_MAX_KNOWN_PEERS must hold every active peer and fit a one-octet index");
-static_assert(RTPS_MAX_PEERS < 255, "RTPS_MAX_PEERS must leave a one-octet slot index free");
+static_assert(RTPS_MAX_KNOWN_PEERS >= RTPS_MAX_PEERS && RTPS_MAX_KNOWN_PEERS <= kMaxTableCapacity,
+              "RTPS_MAX_KNOWN_PEERS must hold every active peer and fit a 16-bit count");
+
+/// Index of an active peer's slot.
+using ActiveSlot = TableIndex<RTPS_MAX_PEERS>;
+
+/// An active peer's slot: its discovery data, and whether a peer holds it.
+/// Derived, so that `alive` takes the data's tail padding and no RAM of its own.
+struct ActivePeer : DiscoveredParticipant {
+    bool alive = false;
+};
 
 /// A known participant's record in SpdpReader's peer table.
 struct PeerEntry {
     /// activeSlot of a peer without an active slot.
-    static constexpr uint8_t kNoActiveSlot = 0xFFu;
+    static constexpr ActiveSlot kNoActiveSlot = kNoTableIndex<RTPS_MAX_PEERS>;
     /// stalls saturates here; TIMEOUT << kMaxStalls is far above any cap.
     static constexpr uint8_t kMaxStalls = 16u;
 
@@ -337,7 +347,7 @@ struct PeerEntry {
     /// rebuild the peer's default list.
     uint16_t defaultUnicastPort = 0;
     VendorId vendorId = {};              ///< §8.5.3.2, PID_VENDOR_ID.
-    uint8_t activeSlot = kNoActiveSlot;  ///< Index of the peer's active slot.
+    ActiveSlot activeSlot = kNoActiveSlot;  ///< Index of the peer's active slot.
     bool alive = false;
     bool parked = false;  ///< Parked: see "Known and active peers".
     /// Owed a turn in a slot: parked while this participant's announcements
@@ -659,7 +669,8 @@ public:
      *   payload carrying its own GUID; an empty, malformed, or foreign
      *   payload leaves it unchanged.
      * - Covered by: TC-PART-8.5.3-011 (renewal), TC-PART-8.5.3-014
-     *   (malformed and foreign payloads), TC-SPDP-8.5.3-001..007.
+     *   (malformed and foreign payloads), TC-SPDP-8.5.3-001..007,
+     *   TC-SPDP-8.5.3-013..015 (records at a fixed address, the full table).
      *
      * References:
      * - OMG DDSI-RTPS 2.5 §8.5.3.2 (lease), §8.5.3.3 (SPDP reader),
@@ -777,63 +788,37 @@ public:
     // Iterate over live peers, active or not.
     // fn : void(const PeerEntry&) or void(PeerEntry&)
     // ----------------------------------------------------------
-    template<typename Fn>
+    template <typename Fn>
     void for_each_peer(Fn&& fn) const noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive) {
-                fn(peers_[i]);
-            }
-        }
+        peers_.for_each(fn);
     }
 
     template <typename Fn>
     void for_each_peer(Fn&& fn) noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive) {
-                fn(peers_[i]);
-            }
-        }
+        peers_.for_each(fn);
     }
 
     /// @brief Live peers, active or not.
-    uint8_t peer_count() const noexcept {
-        uint8_t n = 0;
-        for_each_peer([&n](const PeerEntry&) noexcept { ++n; });
-        return n;
-    }
+    size_t peer_count() const noexcept { return peers_.size(); }
 
     /// @brief Peers SEDP is exchanged with; at most RTPS_MAX_PEERS.
-    uint8_t active_count() const noexcept {
-        uint8_t n = 0;
-        for (bool used : slot_used_) {
-            n = static_cast<uint8_t>(n + (used ? 1u : 0u));
-        }
+    size_t active_count() const noexcept { return slots_.size(); }
 
-        return n;
-    }
-
-    /// @brief The live record of `prefix`, or null.
     PeerEntry* find_peer(const GuidPrefix& prefix) noexcept {
         return const_cast<PeerEntry*>(static_cast<const SpdpReader*>(this)->find_peer(prefix));
     }
 
     const PeerEntry* find_peer(const GuidPrefix& prefix) const noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (peers_[i].alive && peers_[i].guidPrefix == prefix) {
-                return &peers_[i];
-            }
-        }
-
-        return nullptr;
+        return peers_.find_if(
+            [&prefix](const PeerEntry& peer) noexcept { return peer.guidPrefix == prefix; });
     }
 
 private:
     /// Ranks against no addresses until set_local_subnets() is called.
     static const LocalSubnets kNoSubnets;
 
-    PeerEntry peers_[RTPS_MAX_KNOWN_PEERS] = {};
-    DiscoveredParticipant slots_[RTPS_MAX_PEERS] = {};
-    bool slot_used_[RTPS_MAX_PEERS] = {};
+    SlottedTable<PeerEntry, RTPS_MAX_KNOWN_PEERS> peers_;
+    SlottedTable<ActivePeer, RTPS_MAX_PEERS> slots_;
     /// The announcement on_data() is processing, while on_new_peer runs.
     const DiscoveredParticipant* announcement_ = nullptr;
     const LocalSubnets* subnets_ = &kNoSubnets;
@@ -843,16 +828,6 @@ private:
 
     /// @brief Removes a known peer: reports it, then frees its slot and record.
     void forget(PeerEntry& peer) noexcept;
-
-    PeerEntry* find_free() noexcept {
-        for (uint16_t i = 0; i < RTPS_MAX_KNOWN_PEERS; ++i) {
-            if (!peers_[i].alive) {
-                return &peers_[i];
-            }
-        }
-
-        return nullptr;
-    }
 
     /**
      * @brief Decodes an SPDP PL_CDR payload into participant data.

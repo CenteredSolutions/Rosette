@@ -15,14 +15,7 @@
 namespace rosette::rtps {
 
 ProxyPool::ProxyPool(ProxyIndex* links, uint16_t capacity) noexcept
-    : links_(links), capacity_(capacity), free_head_(0u), free_count_(capacity) {
-    // Chain every proxy into the free list in index order.
-    for (uint16_t i = 0u; i + 1u < capacity; ++i) {
-        links_[i] = static_cast<ProxyIndex>(i + 1u);
-    }
-
-    links_[capacity - 1u] = kNoProxy;
-}
+    : links_(links), capacity_(capacity), free_count_(capacity) {}
 
 bool ProxyPool::reserve(uint16_t n) noexcept {
     if (free_count_ - reserved_ < n) {
@@ -38,7 +31,7 @@ void ProxyPool::unreserve(uint16_t n) noexcept {
 }
 
 bool ProxyPool::may_bind(const ProxyList& list) const noexcept {
-    if (list.count >= list.cap || free_head_ == kNoProxy) {
+    if (list.count >= list.cap || free_count_ == 0u) {
         return false;
     }
 
@@ -55,8 +48,15 @@ ProxyIndex ProxyPool::bind(ProxyList& list) noexcept {
         --reserved_;
     }
 
-    const ProxyIndex index = free_head_;
-    free_head_ = links_[index];
+    // A released proxy first; one never used only when there is none, so the
+    // pool's memory follows the most proxies it ever had bound.
+    ProxyIndex index = free_head_;
+    if (index != kNoProxy) {
+        free_head_ = links_[index];
+    } else {
+        index = used_++;
+    }
+
     --free_count_;
     links_[index] = kNoProxy;
 

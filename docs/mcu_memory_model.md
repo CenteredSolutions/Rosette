@@ -177,9 +177,9 @@ identically) at the firmware defaults:
 | SEDP builtin reader (`BoundedStatefulReader<8>`: private proxies and 5 assembly slots) | 1,312 B | `RTPS_MAX_PEERS` |
 | `PeerEntry` (one known remote participant: identity, lease, one locator) | 68 B | `RTPS_MAX_KNOWN_PEERS` |
 | Active slot (`DiscoveredParticipant`: both ranked locator lists) | 120 B | `RTPS_MAX_PEERS` |
-| Remote origin (GUID prefix + locator list index) | 16 B | `RTPS_MAX_REMOTE_ORIGINS` (= peers) |
+| Remote origin (GUID prefix + locator list index) | 16 B (18 B with 255 or more lists) | `RTPS_MAX_REMOTE_ORIGINS` (= peers) |
 | Remote locator list (endpoint locators other than its participant's defaults) | 52 B | `RTPS_MAX_REMOTE_LOCATOR_LISTS` (4) |
-| Remote endpoint record | 16 B | `RTPS_MAX_DISCOVERED_WRITERS` / `_READERS` |
+| Remote endpoint record | 16 B (20 B with 255 or more origins) | `RTPS_MAX_DISCOVERED_WRITERS` / `_READERS` |
 | Local endpoint record (two 128-octet names + QoS) | 296 B | local endpoints |
 | Match record (one writer-reader pair) | 36 B | `RTPS_MAX_MATCH_RECORDS`: one per pooled proxy plus `RTPS_MAX_WAITING_MATCHES` |
 | `ChangeRing` (rmw take history), `PendingChange` 72 B each | 732 B | `RMW_ROSETTE_MAX_PENDING_CHANGES` (10) |

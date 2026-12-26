@@ -269,8 +269,8 @@ StatefulReader* RTPSParticipant::create_reader(
         return nullptr;
     }
 
-    uint8_t floor = 0u;
-    uint8_t cap = 0u;
+    MatchCount floor = 0u;
+    MatchCount cap = 0u;
     if (!reserve_endpoint_floor(writer_proxies_, cfg.minMatchedWriters, cfg.maxMatchedWriters,
                                 floor, cap)) {
         return nullptr;
@@ -323,7 +323,7 @@ bool RTPSParticipant::delete_writer(StatefulWriter* writer) noexcept
         sedp_writer_.unregister_writer(guid);
         owe_parked_peers();
         match_table_.remove_writer(guid);
-        const uint8_t floor = writer->min_matched_readers();
+        const MatchCount floor = writer->min_matched_readers();
         evicted_by_deleted_writers_ += writer->evicted_unacknowledged();
         writer->~StatefulWriter();
         release_endpoint_floor(reader_proxies_, floor);
@@ -346,7 +346,7 @@ bool RTPSParticipant::delete_reader(StatefulReader* reader) noexcept
         sedp_writer_.unregister_reader(guid);
         owe_parked_peers();
         match_table_.remove_reader(guid);
-        const uint8_t floor = reader->min_matched_writers();
+        const MatchCount floor = reader->min_matched_writers();
         user_reader(i)->~SharedPoolStatefulReader();
         release_endpoint_floor(writer_proxies_, floor);
         rebind_due_ = true;
@@ -361,9 +361,9 @@ bool RTPSParticipant::delete_reader(StatefulReader* reader) noexcept
 // Endpoint floors in the proxy pools
 // ============================================================
 
-bool RTPSParticipant::reserve_endpoint_floor(ProxyPool& pool, uint8_t requested_min,
-                                             uint8_t requested_max, uint8_t& floor,
-                                             uint8_t& cap) noexcept {
+bool RTPSParticipant::reserve_endpoint_floor(ProxyPool& pool, MatchCount requested_min,
+                                             MatchCount requested_max, MatchCount& floor,
+                                             MatchCount& cap) noexcept {
     floor = requested_min > RTPS_MIN_MATCHES_PER_ENDPOINT ? requested_min
                                                           : RTPS_MIN_MATCHES_PER_ENDPOINT;
     cap = requested_max > floor ? requested_max : floor;
@@ -371,7 +371,7 @@ bool RTPSParticipant::reserve_endpoint_floor(ProxyPool& pool, uint8_t requested_
         cap = 1u;
     }
 
-    const uint8_t above_slot = static_cast<uint8_t>(floor - RTPS_MIN_MATCHES_PER_ENDPOINT);
+    const uint16_t above_slot = static_cast<uint16_t>(floor - RTPS_MIN_MATCHES_PER_ENDPOINT);
     if (!pool.reserve(above_slot)) {
         RTPS_LOG_E("participant", "proxy pool cannot reserve a floor of %u (free=%u reserved=%u)",
                    static_cast<unsigned>(floor), static_cast<unsigned>(pool.free_count()),
@@ -382,8 +382,8 @@ bool RTPSParticipant::reserve_endpoint_floor(ProxyPool& pool, uint8_t requested_
     return true;
 }
 
-void RTPSParticipant::release_endpoint_floor(ProxyPool& pool, uint8_t floor) noexcept {
-    pool.unreserve(static_cast<uint8_t>(floor - RTPS_MIN_MATCHES_PER_ENDPOINT));
+void RTPSParticipant::release_endpoint_floor(ProxyPool& pool, MatchCount floor) noexcept {
+    pool.unreserve(static_cast<uint16_t>(floor - RTPS_MIN_MATCHES_PER_ENDPOINT));
 }
 
 // ============================================================

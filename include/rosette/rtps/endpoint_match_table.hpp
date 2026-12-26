@@ -26,13 +26,23 @@
  *                     RTPS_MAX_LOCAL_READERS readers.
  *   Remote endpoints  16 octets: EntityId, QoS, a 32-bit key of the topic
  *                     name and one of the type name (name_key()), and the
- *                     index of the endpoint's origin. No names.
+ *                     index of the endpoint's origin. No names. At most
+ *                     RTPS_MAX_DISCOVERED_WRITERS writers and
+ *                     RTPS_MAX_DISCOVERED_READERS readers.
  *   Origins           16 octets: a GUID prefix and, for endpoints that
  *                     announced locators of their own, the index of a
  *                     locator list. At most RTPS_MAX_REMOTE_ORIGINS.
  *   Locator lists     the UDP locators an endpoint announced when they are
  *                     not its participant's defaults. At most
  *                     RTPS_MAX_REMOTE_LOCATOR_LISTS.
+ *
+ * Those indices take one octet each while their table holds at most 254
+ * entries and two above that (TableIndex), where a remote endpoint takes 20
+ * octets and an origin 18.
+ *
+ * Origins and locator lists are SlottedTables, since endpoints hold their
+ * origin's index and origins their list's. Remote endpoints and match records
+ * are PackedTables: code finds one again by GUID.
  *
  * The endpoints of one participant share its GUID prefix and nearly all
  * announce its default unicast locators (Fast DDS and Rosette list them,
@@ -43,8 +53,8 @@
  * asks the participant for those defaults (set_participant_defaults()) and
  * compares an announced list with them once, when it is stored, by the
  * entry a proxy is addressed at (drop_participant_defaults()); a remote
- * endpoint then costs 16 octets however many locators its participant
- * announced, and a participant 16 more for its origin. Only an endpoint that
+ * endpoint's cost is then the same however many locators its participant
+ * announced, and a participant adds one origin. Only an endpoint that
  * announces other locators, as a stock Fast DDS participant's
  * ros_discovery_info reader does, takes an origin with a locator list of its
  * own.
@@ -76,12 +86,13 @@
  * arrive. While a remote table has room, every announcement is kept, so a
  * local endpoint created later still finds its peers and count() sees the
  * whole graph. When the table is full, an announcement that completes a
- * match with a local endpoint takes the slot of a remote record that is in
+ * match with a local endpoint takes the place of a remote record that is in
  * no match; an announcement that completes none is not kept. Likewise, when
- * it needs an origin, or an origin with a locator list, and none is free, it
- * frees such an origin none of whose endpoints is in a match, forgetting
- * those endpoints. A record in a match is never displaced, so matching never
- * loses a pair it reported.
+ * it needs an origin, or a locator list for one, and none is free, it frees
+ * an origin none of whose endpoints is in a match, forgetting those
+ * endpoints: one of a participant in no match at all if there is any. A
+ * record in a match is never displaced, so matching never loses a pair it
+ * reported.
  * The table therefore needs room only for the remote endpoints the local
  * ones match; beyond that, what it keeps of the rest decides only what
  * count() sees and what a later local endpoint can match without a fresh
@@ -112,9 +123,9 @@
  *
  * Order
  * -----
- * The table keeps no order. Endpoints take whatever slot is free, and a
- * displaced or forgotten endpoint frees its slot for the next one; pair
- * records are packed, and removing one moves the last record into its place.
+ * The table keeps no order. Local endpoints take whatever slot is free;
+ * remote endpoint records and pair records are packed, and forgetting one
+ * moves the last record into its place.
  * So the order in which on_match and on_unmatch report pairs, including the
  * pairs one call reports or dissolves together, is unspecified, and an owner
  * must not depend on it. The one promise is the binding order of waiting
@@ -167,7 +178,10 @@
 
 #include <string.h>
 #include "locator_ranking.hpp"
+#include "packed_table.hpp"
+#include "slotted_table.hpp"
 #include "string_arena.hpp"
+#include "table_index.hpp"
 #include "types.hpp"
 
 namespace rosette::rtps {
@@ -400,8 +414,8 @@ uint32_t name_key(const char* name) noexcept;
 #ifndef RTPS_MAX_REMOTE_ORIGINS
 #  define RTPS_MAX_REMOTE_ORIGINS RTPS_MAX_PEERS
 #endif
-static_assert(RTPS_MAX_REMOTE_ORIGINS >= 1 && RTPS_MAX_REMOTE_ORIGINS < 255,
-              "RTPS_MAX_REMOTE_ORIGINS must fit a one-octet index below the none value 0xFF");
+static_assert(RTPS_MAX_REMOTE_ORIGINS >= 1 && RTPS_MAX_REMOTE_ORIGINS <= kMaxTableCapacity,
+              "RTPS_MAX_REMOTE_ORIGINS must leave a 16-bit index free");
 /// Origins whose endpoints announced locators other than their participant's
 /// defaults. Stock Fast DDS gives each participant's ros_discovery_info reader
 /// a unicast port of its own, so every Fast DDS peer holds one list; a reader
@@ -410,8 +424,9 @@ static_assert(RTPS_MAX_REMOTE_ORIGINS >= 1 && RTPS_MAX_REMOTE_ORIGINS < 255,
 #ifndef RTPS_MAX_REMOTE_LOCATOR_LISTS
 #  define RTPS_MAX_REMOTE_LOCATOR_LISTS 4
 #endif
-static_assert(RTPS_MAX_REMOTE_LOCATOR_LISTS >= 1 && RTPS_MAX_REMOTE_LOCATOR_LISTS < 255,
-              "RTPS_MAX_REMOTE_LOCATOR_LISTS must fit a one-octet index below the none value 0xFF");
+static_assert(RTPS_MAX_REMOTE_LOCATOR_LISTS >= 1
+                  && RTPS_MAX_REMOTE_LOCATOR_LISTS <= kMaxTableCapacity,
+              "RTPS_MAX_REMOTE_LOCATOR_LISTS must leave a 16-bit index free");
 // Pairs that wait for a proxy at once (see Waiting matches in the file
 // comment). A pair that would wait beyond this many is not recorded.
 #ifndef RTPS_MAX_WAITING_MATCHES
@@ -1041,24 +1056,32 @@ private:
     /// @brief Releases the arena string at @p at when no record refers to it.
     void release_if_unused(uint16_t at) noexcept;
 
+    /// Index in origins_.
+    using OriginIndex = TableIndex<RTPS_MAX_REMOTE_ORIGINS>;
+
+    /// Index in lists_.
+    using ListIndex = TableIndex<RTPS_MAX_REMOTE_LOCATOR_LISTS>;
+
     /// Origin index of a free RemoteEndpoint.
-    static constexpr uint8_t kNoOrigin = 0xFFu;
+    static constexpr OriginIndex kNoOrigin = kNoTableIndex<RTPS_MAX_REMOTE_ORIGINS>;
 
     /// List index of an origin whose endpoints follow their participant's defaults.
-    static constexpr uint8_t kNoList = 0xFFu;
+    static constexpr ListIndex kNoList = kNoTableIndex<RTPS_MAX_REMOTE_LOCATOR_LISTS>;
 
     /// A remote endpoint's participant prefix and, when the endpoint
     /// announced locators of its own, their list; shared by every stored
     /// endpoint that has both in common.
     struct RemoteOrigin {
         GuidPrefix prefix = {};
-        uint16_t users = 0;      ///< Stored endpoints naming this origin; 0 = free.
-        uint8_t list = kNoList;  ///< Index into lists_, or kNoList.
+        uint16_t users = 0;        ///< Stored endpoints naming this origin; removed at 0.
+        ListIndex list = kNoList;  ///< Index in lists_, or kNoList.
+        bool alive = false;        ///< Set by origins_ (SlottedTable).
     };
 
     /// UDP locators an endpoint announced, owned by exactly one origin.
     struct RemoteLocatorList {
-        uint8_t count = 0;  ///< 0 = free.
+        uint8_t count = 0;
+        bool alive = false;  ///< Set by lists_ (SlottedTable).
         Locator locators[RTPS_MAX_REMOTE_ENDPOINT_LOCATORS] = {};
     };
 
@@ -1066,7 +1089,7 @@ private:
         EntityId entityId         = entity_id::UNKNOWN;
         uint32_t topicKey         = 0;   ///< name_key() of the topic name.
         uint32_t typeKey          = 0;   ///< name_key() of the type name.
-        uint8_t  origin           = kNoOrigin;   ///< Index into origins_.
+        OriginIndex origin = kNoOrigin;  ///< Index in origins_.
         uint8_t  reliability      = 0;   ///< ReliabilityKind.
         uint8_t  durability       = 0;   ///< DurabilityKind.
         bool     expectsInlineQos = false;
@@ -1099,8 +1122,13 @@ private:
 
     static LocalEndpoint* find(LocalEndpoint* table, uint32_t n, const Guid& g) noexcept;
 
-    /// @brief The record for `g` in `table`, or, when `g` is GUID_UNKNOWN, a free record; else null.
-    RemoteEndpoint* find_remote(RemoteEndpoint* table, uint32_t n, const Guid& g) noexcept;
+    /// @brief The record for `g` in `table` (remote_writers_ or remote_readers_), or null.
+    template <typename Table>
+    RemoteEndpoint* find_remote(Table& table, const Guid& g) noexcept;
+
+    /// @brief The record for `g` in `table` (remote_writers_ or remote_readers_), or null.
+    template <typename Table>
+    const RemoteEndpoint* find_remote(const Table& table, const Guid& g) const noexcept;
 
     /// @brief The full GUID of a stored remote endpoint.
     Guid guid_of(const RemoteEndpoint& r) const noexcept {
@@ -1178,34 +1206,31 @@ private:
     bool origin_holds(const RemoteOrigin& o, const Locator* locators,
                       uint8_t locator_count) const noexcept;
 
-    /// @brief The index of a free locator list, else kNoList.
-    uint8_t free_list() const noexcept;
-
-    /// @brief Drops one user of an origin, freeing it and its locator list at the last.
-    void release_origin(uint8_t origin) noexcept;
+    /// @brief Drops one user of an origin, removing it and its locator list at the last.
+    void release_origin(OriginIndex origin) noexcept;
 
     /**
-     * @brief Finds or makes room for a remote endpoint's record and origin.
+     * @brief Finds or adds a remote endpoint's record, with room for its origin.
      *
-     * The record is the one already stored for `guid`, else a free one; the
-     * origin is the one already holding `guid`'s prefix and `locators`, else
-     * a free one, with a free locator list when `locators` is not empty.
-     * When any of these is missing and the endpoint completes a match
-     * (`completes_match`), room is made as the Capacity rule in the file
-     * comment says: evict_unmatched_origin() for an origin (one with a list
-     * when only a list is missing), then displace_unmatched() for a record.
-     * The list of the origin the endpoint leaves counts as free when the
-     * endpoint is its last user, since store_remote() releases it first.
+     * The record is the one already stored for `guid`, else a new one. The
+     * origin is not chosen here; what matters is that store_remote() will
+     * find one holding `guid`'s prefix and `locators`, or room to add it, with
+     * a locator list when `locators` is not empty. The origin the endpoint
+     * leaves counts as room when the endpoint is its last user, since
+     * store_remote() releases it first. When the record or that room is
+     * missing and the endpoint completes a match (`completes_match`), it is
+     * made as the Capacity rule in the file comment says:
+     * evict_unmatched_origin(), then displace_unmatched().
+     *
+     * Call store_remote() on the record next: a new one names no origin yet.
      *
      * @param[in,out] table           remote_writers_ or remote_readers_.
-     * @param[in]     n               Entries in `table`.
      * @param[in]     is_writer       `true` when `table` holds writers.
      * @param[in]     guid            The announced endpoint's GUID.
      * @param[in]     locators        Its kept UDP locators (LocalSubnets::select()),
      *   none when they are its participant's defaults (drop_participant_defaults()).
      * @param[in]     locator_count   Entries in `locators`.
      * @param[in]     completes_match pairs_with_local() for the endpoint.
-     * @param[out]    origin          The origin index to store, when a record is returned.
      * @return The record to store the endpoint in, or null when it is not kept.
      *
      * Verification:
@@ -1214,50 +1239,68 @@ private:
      *   every origin, or (for one with locators of its own) every origin with
      *   a locator list it could take belongs to a match.
      * - Covered by: TC-SEDP-8.5.5.1-008, TC-SEDP-8.5.5.1-009, TC-SEDP-8.5.5.1-011,
-     *   TC-SEDP-8.5.4.2-002, TC-SEDP-8.5.4.2-003.
+     *   TC-SEDP-8.5.4.2-002, TC-SEDP-8.5.4.2-003, TC-SEDP-8.5.4.2-006,
+     *   TC-SEDP-8.5.4.2-007.
      */
-    RemoteEndpoint* admit_remote(RemoteEndpoint* table, uint32_t n, bool is_writer,
-                                 const Guid& guid, const Locator* locators, uint8_t locator_count,
-                                 bool completes_match, uint8_t& origin) noexcept;
+    template <typename Table>
+    RemoteEndpoint* admit_remote(Table& table, bool is_writer, const Guid& guid,
+                                 const Locator* locators, uint8_t locator_count,
+                                 bool completes_match) noexcept;
 
-    /// @brief The origin holding `prefix` and `locators`, else a free one, else kNoOrigin.
+    /// @brief The origin holding `prefix` and exactly `locators`, or kNoOrigin.
+    OriginIndex find_origin(const GuidPrefix& prefix, const Locator* locators,
+                            uint8_t locator_count) const noexcept;
+
+    /// @brief Adds an origin with no users, and a locator list for it when there are `locators`.
     ///
-    /// A free origin is returned whether or not a locator list is free for it.
-    uint8_t find_origin(const GuidPrefix& prefix, const Locator* locators,
-                        uint8_t locator_count) const noexcept;
+    /// admit_remote() has made sure both tables have room.
+    OriginIndex add_origin(const GuidPrefix& prefix, const Locator* locators,
+                           uint8_t locator_count) noexcept;
 
     /**
-     * @brief Frees an origin none of whose stored endpoints is in a match.
+     * @brief The origin to give up for an endpoint that completes a match.
+     *
+     * @param[in] with_list `true` to consider only origins that have a
+     *   locator list, when the caller needs a list.
+     * @return An origin of a participant none of whose endpoints is in a
+     *   match, else one none of whose own endpoints is; null when there is
+     *   neither.
+     *
+     * Verification:
+     * - Correct means: null only when every origin considered has an endpoint
+     *   in a match, and an origin of a participant in a match only when every
+     *   participant considered is in one.
+     * - Covered by: TC-SEDP-8.5.4.2-005, TC-SEDP-8.5.4.2-006.
+     */
+    const RemoteOrigin* find_unmatched_origin(bool with_list) const noexcept;
+
+    /**
+     * @brief Frees the origin find_unmatched_origin() names, and its locator list.
      *
      * Every stored endpoint of that origin, writer or reader, is forgotten
      * without notification; the caller's store fires on_change for them.
-     * Freeing an origin frees its locator list too.
      *
-     * @param[in] with_list `true` to free only an origin that has a locator
-     *   list, when the caller needs a list rather than an origin.
-     * @return The freed origin's index, or kNoOrigin when every origin in use
-     *   (with a list, when `with_list`) has an endpoint in a match.
+     * @param[in] with_list As find_unmatched_origin().
+     * @return `false` when there was none to free.
      *
      * Verification:
      * - Correct means: no endpoint in a match is forgotten.
      * - Covered by: TC-SEDP-8.5.5.1-008, TC-SEDP-8.5.5.1-011, TC-SEDP-8.5.4.2-002.
      */
-    uint8_t evict_unmatched_origin(bool with_list) noexcept;
+    bool evict_unmatched_origin(bool with_list) noexcept;
 
-    /// @brief Stores an endpoint in `slot`, naming `origin`, and releases the origin it named
-    /// before.
+    /// @brief Stores an endpoint in `slot`, naming the origin that holds its prefix and `locators`.
     ///
-    /// Moving to another origin releases the old one first, then a free
-    /// `origin` is claimed for `guid`'s prefix, with a free locator list
-    /// holding `locators` when there are any; admit_remote() has made sure
-    /// one is free by then.
-    void store_remote(RemoteEndpoint& slot, const Guid& guid, uint8_t origin,
-                      const Locator* locators, uint8_t locator_count, uint32_t topic_key,
-                      uint32_t type_key, ReliabilityKind reliability, DurabilityKind durability,
+    /// When the endpoint moves to another origin, the one it leaves is
+    /// released before a new one is added, so its room can be used again.
+    void store_remote(RemoteEndpoint& slot, const Guid& guid, const Locator* locators,
+                      uint8_t locator_count, uint32_t topic_key, uint32_t type_key,
+                      ReliabilityKind reliability, DurabilityKind durability,
                       bool expects_inline_qos) noexcept;
 
-    /// @brief Frees a stored remote endpoint and releases its origin.
-    void clear_remote(RemoteEndpoint& r) noexcept;
+    /// @brief Releases `r`'s origin and removes `r` from `table`, which moves another record there.
+    template <typename Table>
+    void forget_remote(Table& table, RemoteEndpoint& r) noexcept;
 
     /**
      * @brief True when a remote endpoint would complete a match with a local one.
@@ -1293,23 +1336,24 @@ private:
     bool in_match(const Guid& guid, bool is_writer) const noexcept;
 
     /**
-     * @brief Frees the first remote record that is in no match.
+     * @brief Replaces the first remote record that is in no match with a new one.
      *
-     * The record is cleared, and its origin released, without notifying
-     * anyone: the caller stores the announcement that needed the slot there,
-     * and the on_change that store fires covers the forgotten record too. No
-     * pair is dissolved, since a record in no match has none.
+     * The record is forgotten, and its origin released, without notifying
+     * anyone: the caller stores the announcement that needed the room in the
+     * new record, and the on_change that store fires covers both. No pair is
+     * dissolved, since a record in no match has none.
      *
      * @param[in,out] table     remote_writers_ or remote_readers_.
-     * @param[in]     n         Entries in `table`.
      * @param[in]     is_writer `true` when `table` holds writers.
-     * @return The cleared slot, or null when every stored record is in a match.
+     * @return The new record, with no origin, or null when every stored
+     *   record is in a match.
      *
      * Verification:
      * - Correct means: a record in a match is never cleared.
      * - Covered by: TC-SEDP-8.5.5.1-008, TC-SEDP-8.5.5.1-009.
      */
-    RemoteEndpoint* displace_unmatched(RemoteEndpoint* table, uint32_t n, bool is_writer) noexcept;
+    template <typename Table>
+    RemoteEndpoint* displace_unmatched(Table& table, bool is_writer) noexcept;
 
     /**
      * @brief Records a compatible pair and asks the owner to bind it.
@@ -1380,9 +1424,9 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.5.1 (endpoint matching)
      */
     void renumber_waiting_tickets() noexcept;
-    /// Forgets the pair in record `i` and reports it through on_unmatch. The
-    /// last live record moves into slot `i`, so a scan that drops visits `i` again.
-    void drop_pair(uint32_t i) noexcept;
+    /// Forgets the pair in `record` and reports it through on_unmatch. The last
+    /// record moves into its place, so a scan that drops visits that index again.
+    void drop_pair(MatchRecord& record) noexcept;
 
     /// Reports every recorded pair involving `guid` as dissolved and forgets it.
     void dissolve(const Guid& guid, bool is_writer) noexcept;
@@ -1404,7 +1448,6 @@ private:
      * the participant matches fresh proxies at the new locators.
      *
      * @param[in] table     remote_writers_ or remote_readers_.
-     * @param[in] n         Entries in `table`.
      * @param[in] is_writer `true` when `table` holds writers.
      * @param[in] guid      The announced endpoint.
      * @param[in] locators  Its kept UDP locators, after drop_participant_defaults().
@@ -1420,7 +1463,8 @@ private:
      * - OMG DDSI-RTPS 2.5 §8.5.4.2 (unicastLocatorList of discovered endpoints),
      *   §8.4.7.4 and §8.4.1.4 (matched_writer_remove, matched_reader_remove)
      */
-    void unmatch_if_relocated(RemoteEndpoint* table, uint32_t n, bool is_writer, const Guid& guid,
+    template <typename Table>
+    void unmatch_if_relocated(Table& table, bool is_writer, const Guid& guid,
                               const Locator* locators, uint8_t count) noexcept;
 
     /// @brief Observer told every endpoint's names, or null; not owned, and outlives the table.
@@ -1432,11 +1476,14 @@ private:
     LocalEndpoint     local_writers_[RTPS_MAX_LOCAL_WRITERS] = {};
     LocalEndpoint     local_readers_[RTPS_MAX_LOCAL_READERS] = {};
     Names             names_;
-    RemoteEndpoint remote_writers_[RTPS_MAX_DISCOVERED_WRITERS] = {};
-    RemoteEndpoint remote_readers_[RTPS_MAX_DISCOVERED_READERS] = {};
-    RemoteOrigin   origins_[RTPS_MAX_REMOTE_ORIGINS]            = {};
-    RemoteLocatorList lists_[RTPS_MAX_REMOTE_LOCATOR_LISTS] = {};
-    MatchRecord    matches_[kMaxMatches]                        = {};
+    // A record moves when another is removed, so code that holds one across a
+    // removal finds it again by GUID.
+    PackedTable<RemoteEndpoint, RTPS_MAX_DISCOVERED_WRITERS> remote_writers_;
+    PackedTable<RemoteEndpoint, RTPS_MAX_DISCOVERED_READERS> remote_readers_;
+    // Endpoints hold an origin's index, and origins a list's.
+    SlottedTable<RemoteOrigin, RTPS_MAX_REMOTE_ORIGINS> origins_;
+    SlottedTable<RemoteLocatorList, RTPS_MAX_REMOTE_LOCATOR_LISTS> lists_;
+    PackedTable<MatchRecord, RTPS_MAX_MATCH_RECORDS> matches_;
 
     /// Ranks against no addresses until set_local_subnets() is called.
     static const LocalSubnets kNoSubnets;
@@ -1451,10 +1498,6 @@ private:
     GuidPrefix local_prefix_ = {};
     /// Next ticket to issue; below kRenumberTicketsAt after every report().
     uint16_t next_ticket_ = 0u;
-    /// Records [0, live_) of matches_ hold pairs and the rest are free, so a
-    /// scan costs the pairs that exist rather than the table's capacity, and
-    /// a new pair takes record live_.
-    uint32_t            live_ = 0u;
     /// Records marked waiting. Bounds the waiting limit, and lets every scan
     /// for a waiting record end at once in the common case of none.
     uint32_t            waiting_count_ = 0u;
