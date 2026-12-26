@@ -47,8 +47,9 @@
 
 # Default limits for the two kinds of build. A microcontroller is sized for
 # itself and a handful of peers. A hosted build is a workstation or CI job on
-# a whole robot's graph (the rosette_ros_base image ships it), and Linux pages
-# in only the pool memory a process touches, so its limits follow the graph:
+# a whole robot's graph (the rosette_ros_base image ships it). Linux gives a
+# table memory only as entries are written to it, so its limits can be far
+# above a typical graph:
 #
 # | Limit                     | MCU | Host | Why the host value                     |
 # |---------------------------|-----|------|----------------------------------------|
@@ -57,33 +58,35 @@
 # | publishers, subscriptions |  16 |   64 | a test harness or bridge script        |
 # | services                  |   4 |   16 | a driver or composed container's API   |
 # | clients                   |   4 |   16 | Jazzy `ros2 param` opens 6 at once     |
-# | remote participants       |  32 |  128 | one per ROS 2 process on the network   |
-# | matched endpoints (cap)   |  16 |  128 | /rosout hears every node               |
-# | matched readers, writers  | sum | 1024 | the shared proxy pools under that cap  |
-# | remote endpoints          | 128 |  512 | about 9 per node; extras are displaced |
-# | endpoint locator lists    |  32 |  126 | one per Fast DDS peer (see below)      |
+# | remote participants       |  32 |  320 | one per ROS 2 process on the network   |
+# | matched endpoints (cap)   |  16 |  320 | /rosout hears every node               |
+# | matched readers, writers  | sum | 2048 | the shared proxy pools under that cap  |
+# | remote endpoints          | 128 | 3072 | about 9 per node; extras are displaced |
+# | endpoint locator lists    |  32 |  320 | one per Fast DDS peer (see below)      |
 #
 # Stock Fast DDS gives each participant's ros_discovery_info reader a unicast
 # port of its own, so every Fast DDS peer holds one endpoint locator list
 # (52 octets) and a second origin (16 octets) beside its participant's; a peer
 # without a free list cannot learn this build's node names. Lists default to
 # one per remote participant (8 on rmw_rosette firmware, which keeps 8 active
-# peers), and origins to participants + lists, which a one-octet index caps at
-# 254, so the host column keeps a list for all but two remote participants.
+# peers), and origins to participants + lists.
 #
-# The host column costs about 1.2 MB of bss and 1 MB of peak RSS in
-# `ros2 node list`, which then lists 60 of 60 peers where the MCU column
-# lists 28.
+# A table of up to 254 entries is indexed with one octet and a larger one with
+# two, so past 254 participants or origins the records that hold an index grow
+# by 2 to 4 octets (rosette/rtps/table_index.hpp).
+#
+# A context reserves about 1.1 MB of address space at the host limits; one that
+# has met five peers has written half of it.
 if(ROSETTE_OS STREQUAL "posix")
   set(_rr_contexts_default 4)
   set(_rr_nodes_default 8)
   set(_rr_topics_default 64)
   set(_rr_services_default 16)
   set(_rr_clients_default 16)
-  set(_rr_participants_default 128)
-  set(_rr_matched_default 128)
-  set(_rr_proxies_default 1024)
-  set(_rr_remote_endpoints_default 512)
+  set(_rr_participants_default 320)
+  set(_rr_matched_default 320)
+  set(_rr_proxies_default 2048)
+  set(_rr_remote_endpoints_default 3072)
 else()
   set(_rr_contexts_default 1)
   set(_rr_nodes_default 4)
@@ -211,27 +214,21 @@ math(EXPR _rr_known_writers "${_rr_rtps_writers} + ${RMW_ROSETTE_MAX_REMOTE_ENDP
 math(EXPR _rr_known_readers "${_rr_rtps_readers} + ${RMW_ROSETTE_MAX_REMOTE_ENDPOINTS}")
 
 # Every participant's endpoints share one origin, and each that holds a
-# locator list takes a second (endpoint_match_table.hpp, Storage). A one-octet
-# index caps origins at 254, so near that many participants the lists, of which
-# the table needs at least one, compete with participants for the last origins.
+# locator list takes a second (endpoint_match_table.hpp, Storage).
 if(RMW_ROSETTE_REMOTE_LOCATOR_LISTS STREQUAL "")
-  math(EXPR _rr_locator_lists "254 - ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS}")
-  if(_rr_locator_lists GREATER RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS)
-    set(_rr_locator_lists ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
-  elseif(_rr_locator_lists LESS 1)
-    set(_rr_locator_lists 1)
-  endif()
+  set(_rr_locator_lists ${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS})
 else()
   set(_rr_locator_lists ${RMW_ROSETTE_REMOTE_LOCATOR_LISTS})
 endif()
-if(_rr_locator_lists LESS 1 OR _rr_locator_lists GREATER 254)
+if(_rr_locator_lists LESS 1)
   message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_REMOTE_LOCATOR_LISTS "
-                      "(${_rr_locator_lists}) must be 1 to 254")
+                      "(${_rr_locator_lists}) must be at least 1")
 endif()
 
 math(EXPR _rr_remote_origins "${RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS} + ${_rr_locator_lists}")
-if(_rr_remote_origins GREATER 254)
-  set(_rr_remote_origins 254)
+if(_rr_remote_origins GREATER 65534)
+  message(FATAL_ERROR "rmw_rosette: RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS + "
+                      "RMW_ROSETTE_REMOTE_LOCATOR_LISTS (${_rr_remote_origins}) must be at most 65534")
 endif()
 
 # Proxy pools. The ros_discovery_info writer's floor and cap are both
