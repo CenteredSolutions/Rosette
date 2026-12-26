@@ -40,10 +40,12 @@ public:
     UninitializedArray& operator=(const UninitializedArray&) = delete;
 
     /// @brief The entries; construct one with placement new before reading it.
-    T* data() noexcept { return reinterpret_cast<T*>(bytes_); }
+    T* data() noexcept { return static_cast<T*>(static_cast<void*>(bytes_)); }
 
     /// @brief The entries; only those already constructed may be read.
-    const T* data() const noexcept { return reinterpret_cast<const T*>(bytes_); }
+    const T* data() const noexcept {
+        return static_cast<const T*>(static_cast<const void*>(bytes_));
+    }
 
 private:
     alignas(T) unsigned char bytes_[kCapacity * sizeof(T)];

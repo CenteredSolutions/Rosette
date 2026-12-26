@@ -48,12 +48,13 @@ bool matches_model(Table& table, const std::map<int, size_t>& model) {
 
     bool same = table.size() == model.size() && table.full() == (model.size() == kCapacity)
                 && visits == model.size() && seen.size() == model.size();
-    for (const auto& [key, index] : model) {
+    for (const auto& entry : model) {
+        const int key = entry.first;
         const Entry* found =
             std::as_const(table).find_if([&](const Entry& e) { return e.key == key; });
         same = same && found != nullptr && seen.count(key) == 1u;
         if constexpr (std::is_same_v<Table, rosette::rtps::SlottedTable<Entry, kCapacity>>) {
-            same = same && table.index_of(*found) == index && &table[index] == found;
+            same = same && table.index_of(*found) == entry.second && &table[entry.second] == found;
         }
     }
 
@@ -96,8 +97,13 @@ bool apply(Table& table, std::map<int, size_t>& model, int op, int& next_key) {
         }
     });
     if (!scanning) {
-        table.remove(const_cast<Entry&>(
-            *std::as_const(table).find_if([&](const Entry& e) { return e.key == key; })));
+        const Entry* const named =
+            std::as_const(table).find_if([&](const Entry& e) { return e.key == key; });
+        if (named == nullptr) {
+            return false;
+        }
+
+        table.remove(const_cast<Entry&>(*named));
     }
 
     bool each_once = visited.size() == model.size();

@@ -290,19 +290,23 @@ EndpointMatchTable::OriginIndex EndpointMatchTable::find_origin(
 EndpointMatchTable::OriginIndex EndpointMatchTable::add_origin(const GuidPrefix& prefix,
                                                                const Locator* locators,
                                                                uint8_t locator_count) noexcept {
-    RemoteOrigin& o = *origins_.add();
-    o.prefix = prefix;
-    if (locator_count > 0u) {
-        RemoteLocatorList& l = *lists_.add();
-        l.count = locator_count;
-        for (uint8_t k = 0; k < locator_count; ++k) {
-            l.locators[k] = locators[k];
-        }
-
-        o.list = lists_.index_of(l);
+    RemoteOrigin* const o = origins_.add();
+    RemoteLocatorList* const l = (locator_count > 0u) ? lists_.add() : nullptr;
+    if ((o == nullptr) || ((locator_count > 0u) && (l == nullptr))) {
+        __builtin_unreachable();  // admit_remote() made room for both.
     }
 
-    return origins_.index_of(o);
+    o->prefix = prefix;
+    if (l != nullptr) {
+        l->count = locator_count;
+        for (uint8_t k = 0; k < locator_count; ++k) {
+            l->locators[k] = locators[k];
+        }
+
+        o->list = lists_.index_of(*l);
+    }
+
+    return origins_.index_of(*o);
 }
 
 void EndpointMatchTable::store_remote(RemoteEndpoint& slot, const Guid& guid,
