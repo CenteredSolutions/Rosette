@@ -86,7 +86,7 @@ jobs:
         run: cmake --build build/firmware
 
       - name: Sizes
-        run: arm-none-eabi-size build/firmware/examples/*/*.elf
+        run: arm-none-eabi-size build/firmware/examples/*/*.elf build/firmware/examples/*/*/*.elf
 
   # The FreeRTOS images of the examples that run under a scheduler, one board
   # per CPU, on one core and on both (SMP), from the settings file a firmware
