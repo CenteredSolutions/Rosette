@@ -199,6 +199,20 @@ Firmware that uses `rosette::rtps` directly, without `rmw_rosette`, such as
 | `ROSETTE_RTPS_MAX_SAMPLE_SIZE` | octets, above the datagram class and at most 65532 | 4096 | Largest serialized sample sent or received |
 | `ROSETTE_RTPS_MAX_SAMPLE_BLOCKS` | integer ≥ 1 | 2 | Samples larger than one datagram held at once |
 
+## Buffer pool
+
+Block counts of the RTPS buffer pool, for `rmw_rosette` and the RTPS core
+alike. Empty keeps the count the profile chooses;
+[mcu_memory_model.md](mcu_memory_model.md#buffer-pool-layout) explains each
+class and how to measure one.
+
+| Setting | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `ROSETTE_POOL_CONTROL_BLOCKS` | 1 to 255, or empty | | Blocks of 256 octets: protocol messages and short samples |
+| `ROSETTE_POOL_DISCOVERY_BLOCKS` | 1 to 255, or empty | | Blocks of 512 octets: discovery data and samples to 512 octets |
+| `ROSETTE_POOL_MEDIUM_BLOCKS` | 1 to 255, or empty | | Blocks of 1 KiB (2 KiB with the `host` profile): mid-size samples |
+| `ROSETTE_POOL_DATAGRAM_BLOCKS` | 1 to 255, or empty | | Blocks of one datagram (16 KiB with the `host` profile): messages being built, and samples sent in one datagram until every reader acknowledges them |
+
 ## micro-ROS agent backend
 
 Read when `ROSETTE_ENABLE_MICRO_ROS` is `ON`.

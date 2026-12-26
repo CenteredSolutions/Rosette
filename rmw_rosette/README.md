@@ -109,7 +109,11 @@ without a parameter server). `include/rmw_rosette/capacity.hpp` static_asserts
 the same relationships. A hosted (posix) build defaults to limits sized for a
 robot's whole graph (128 remote participants, 128 matches per endpoint) rather
 than a microcontroller's few peers; the table at the top of
-`rmw_rosette_capacity.cmake` lists both columns.
+`rmw_rosette_capacity.cmake` lists both columns. The buffer pool's layout comes from
+`../cmake/rosette_buffer_pool.cmake`, shared with the RTPS core's own build:
+`RMW_ROSETTE_POOL_PROFILE` picks `host` or `firmware`, and
+`ROSETTE_POOL_<ROLE>_BLOCKS` overrides one class's count. The configure prints
+the layout it chose ([docs/mcu_memory_model.md](../docs/mcu_memory_model.md#buffer-pool-layout)).
 
 ## Known gaps
 
