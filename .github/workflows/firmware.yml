@@ -86,7 +86,7 @@ jobs:
         run: cmake --build build/firmware
 
       - name: Sizes
-        run: arm-none-eabi-size build/firmware/examples/*/*.elf
+        run: arm-none-eabi-size build/firmware/examples/*/*.elf build/firmware/examples/*/*/*.elf
 
   # The FreeRTOS images of the examples that run under a scheduler, one board
   # per CPU, on one core and on both (SMP), from the settings file a firmware
@@ -122,10 +122,10 @@ jobs:
         run: |
           cmake -S . -B build/freertos -G Ninja -DROSETTE_BOARD=${{ matrix.board }} \
                 -DCMAKE_BUILD_TYPE=Release -DROSETTE_FREERTOS_CORES=${{ matrix.cores }} \
-                -DROSETTE_CONFIG="$PWD/examples/wiznet_udp_echo/rosette_config.freertos.cmake"
+                -DROSETTE_CONFIG="$PWD/examples/udp_echo/rosette_config.freertos.cmake"
 
       - name: Build
         run: cmake --build build/freertos
 
       - name: Sizes
-        run: arm-none-eabi-size build/freertos/*.elf build/freertos/examples/*/*.elf
+        run: arm-none-eabi-size build/freertos/*.elf build/freertos/examples/*/*.elf build/freertos/examples/*/*/*.elf

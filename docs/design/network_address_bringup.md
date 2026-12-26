@@ -3,14 +3,14 @@
 Scope: how a Rosette interface acquires and keeps its addresses. On the
 WIZnet hardware-socket path that is IPv4 (DHCP, RFC 3927 link-local, static,
 duplicate-address reaction, carrier supervision) and, on the W6100 / W6300,
-IPv6 stateless autoconfiguration; on FreeRTOS+TCP it is an observer of the
-stack's own addressing. What a user configures is in
+IPv6 stateless autoconfiguration; on lwIP the stack
+does its own addressing. What a user configures is in
 [../network_configuration.md](../network_configuration.md).
 
 `rosette/net/board_network.hpp` is the composition every WIZnet
 firmware uses: it declares DHCP with a link-local fallback for IPv4 and, on
 parts with hardware IPv6, SLAAC for IPv6, over the pieces below.
-`wiznet_udp_echo`, `rtps_chatter`, and `rclc_chatter` call it. Firmware that
+`udp_echo`, `rtps_chatter`, and `rclc_chatter` call it. Firmware that
 needs a different address policy declares its own list the same way.
 
 ## The pieces
@@ -49,8 +49,8 @@ Four small pieces bring an interface online:
   isn't the chip driver needs three things from the hardware: write the chosen
   address (`apply(const AddressLease&)` — clears when `has_address` is false),
   report duplicates (`bool conflict()`), and report carrier (`bool link_up()`).
-  WIZnet supplies `wiznet::WiznetInterface<Chip,Bus>`; FreeRTOS+TCP owns its
-  endpoint and uses `NullNetInterface` (always up).
+  WIZnet supplies `wiznet::WiznetInterface<Chip,Bus>`; a
+  provider that only observes uses `NullNetInterface` (always up).
 
 Nothing in the address layer blocks: `main()` calls `poll(now)` every iteration and services the protocol stack
 only while `has_address()` holds. `wait_stable()` is an opt-in for firmware
@@ -77,7 +77,7 @@ independent `AddressManager`s over independent provider lists.
 
 There are no `ROSETTE_NET_*` policy macros. The providers are declared in
 fallback order, straight into an `AddressManager`; this is what
-`boards/common/rp2_wiznet/wiznet_board_network.cpp` does:
+`boards/wiznet/wiznet_board_network.cpp` does:
 
 ```cpp
 namespace wiz = rosette::net::wiznet;
@@ -300,15 +300,12 @@ verify the part, set socket mode with the MAC) and does not wait for the PHY
 separately: `NetworkAddress` starts the managers when carrier first comes up,
 exactly as it does after any later carrier loss.
 
-## FreeRTOS+TCP path
+## lwIP path
 
-`freertos::FreeRtosObserver` only *observes* — it maps the first IPv4
-endpoint that is up (and an IPv6 one, a global address first) into an
-`AddressLease`, classifying
-`169.254/16` → `zeroconf_v4` and `fe80::/10` → `link_local_v6`. The stack does
-DHCP, AutoIP fallback (`ipconfigDHCP_FALL_BACK_AUTO_IP` = `1`), RA/SLAAC, and DAD
-itself. Give the v4 observer to a `v4` manager and the v6 observer to a `v6`
-manager (each list is just that one provider), then combine with `NetworkAddress`.
+lwIP does DHCP, the link-local fallback (its DHCP and AutoIP cooperate), router
+discovery, SLAAC, and DAD itself. `ports/net/lwip/board_network.cpp` starts what
+the `NetworkConfig` asks for and reports the addresses the netif holds; it uses
+none of the managers above.
 
 ## W6100 / W6300 hardware IPv6
 
@@ -359,7 +356,7 @@ The config's `v6` list decides whether SLAAC runs (`board_default_network()`
 lists it on these parts). The default `ready_when` accepts the snapshot once
 IPv4 is up, so a stuck IPv6 duplicate address detection cannot hold up
 bring-up; a firmware that needs IPv6 before `rcl_init()` names that in its
-predicate (`examples/wiznet_udp_echo` waits for every family, with a
+predicate (`examples/udp_echo` waits for every family, with a
 timeout).
 
 ## Verification
@@ -387,9 +384,9 @@ providers ordered by the config, the ready predicates). All fakeable — `fake_c
 `poll(now_ms)` so their tests use plain integers, no clock hook.
 
 On hardware: DHCP acquisition is exercised by every `rtps_chatter` and
-`rclc_chatter` boot on the W5100S-EVB-Pico2, and `wiznet_udp_echo` on the
+`rclc_chatter` boot on the W5100S-EVB-Pico2, and `udp_echo` on the
 W6100-EVB-Pico acquires IPv4, IPv6 link-local, and a SLAAC global address,
-with ping and UDP echo over each (`tools/wiznet_udp_echo_probe.py`). On the
+with ping and UDP echo over each (`tools/udp_echo_probe.py`). On the
 W6100-EVB-Pico with a test DHCP server that answered only after a delay, the
 board fell back to link-local, kept echoing through failed DHCP probes, moved
 to the leased address when the server answered, and renewed it at T1 by

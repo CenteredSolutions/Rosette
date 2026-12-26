@@ -30,7 +30,7 @@ Each setting takes its value from the first of these that sets it:
 | Source | Sets |
 | --- | --- |
 | `rosette_config.cmake` | anything listed below |
-| `boards/<name>/board.cmake` | the ports, processor, and pins of that board |
+| `boards/<vendor>/<name>/board.cmake` | the ports, processor, and pins of that board |
 | Rosette's default | everything else, as the tables below give it |
 
 - The file is a list of `set()` calls. Every name it sets must be a setting
@@ -60,14 +60,14 @@ board differently, such as with another OS port or rewired pins.
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_CONFIG` | path | `rosette_config.cmake` in the top-level source directory | The settings file; set it on the command line |
-| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, or a board in `ROSETTE_BOARD_DIRS` | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
-| `ROSETTE_BOARD_DIRS` | list of directories | empty | Directories laid out like `boards/`, searched after it, for a project's own boards |
+| `ROSETTE_BOARD` | `posix`, `w5100s-evb-pico`, `w5100s-evb-pico2`, `w6100-evb-pico`, `w6100-evb-pico2`, `w6300-evb-pico2`, `micromod-teensy-w5500`, `mimxrt1020-evk`, `linux-tap`, or a board in `ROSETTE_BOARD_DIRS`; `<vendor>/<name>` picks between two of one name | `w5100s-evb-pico2` (`posix` on macOS) | The board to start from |
+| `ROSETTE_BOARD_DIRS` | list of directories | empty | Directories searched after `boards/` for a project's own boards, as `<vendor>/<name>/` or `<name>/` |
 | `ROSETTE_PORT_DIRS` | list of directories | empty | Directories laid out like `ports/`, searched after it, for a project's own ports |
-| `ROSETTE_CHIP` | `host`, `rp2`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | Chip port (`ports/chip/`) |
+| `ROSETTE_CHIP` | `host`, `imxrt`, `rp2`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | Chip port (`ports/chip/`) |
 | `ROSETTE_OS` | `baremetal`, `freertos`, `posix`, `stub`, or a port in `ROSETTE_PORT_DIRS` | the board's | OS port (`ports/os/`) |
-| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `freertos_tcp`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
-| `ROSETTE_BOARD_COMMON` | `rp2_wiznet`, or empty | the board's | Composition the board shares with others (`boards/common/`) |
-| `ROSETTE_PROCESSOR` | `HOST`, `RP2040`, `RP2350` | the board's | Processor, which picks the FreeRTOS kernel port and the micro-ROS toolchain |
+| `ROSETTE_NET_STACK` | `wiznet`, `posix`, `lwip`, or a port in `ROSETTE_PORT_DIRS` | the board's | Network port (`ports/net/`) |
+| `ROSETTE_BOARD_COMMON` | `wiznet`, or empty | the board's | Vendor folder under `boards/` whose composition the board uses: `wiznet` on any board with a WIZnet chip |
+| `ROSETTE_PROCESSOR` | `HOST`, `IMXRT1021`, `IMXRT1062`, `RP2040`, `RP2350` | the board's | Processor, which picks the FreeRTOS kernel port and the micro-ROS toolchain |
 | `PICO_BOARD` | a Pico SDK board name | the board's | Pico SDK board header |
 | `PICO_BOARD_HEADER_DIRS` | list of directories | the board's | Directories holding `<PICO_BOARD>.h` |
 | `ROSETTE_SPI_SCK` | GPIO number | the board's | WIZnet SPI clock pin |
@@ -85,7 +85,7 @@ Read when `ROSETTE_OS` is `freertos`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
-| `ROSETTE_FREERTOS_CONFIG_DIR` | directory | `boards/common/freertos` | Directory holding the firmware's `FreeRTOSConfig.h` |
+| `ROSETTE_FREERTOS_CONFIG_DIR` | directory | the chip port's or the board's: `ports/chip/rp2/freertos` on RP2040 and RP2350 | Directory holding the firmware's `FreeRTOSConfig.h` |
 | `ROSETTE_FREERTOS_CORES` | `1`, `2` | `1` | Cores the scheduler runs on; `2` is SMP ([one core or two](#one-core-or-two)) |
 | `FREERTOS_PORT` | `GCC_RP2040`, `GCC_RP2350_ARM_NTZ`, or another FreeRTOS-Kernel port name | `GCC_RP2040` on RP2040, `GCC_RP2350_ARM_NTZ` on RP2350 | Kernel port; the two defaults also build the Pico SDK interop, so SDK mutexes and sleeps yield to the scheduler |
 | `FREERTOS_KERNEL_PATH` | directory | empty: FreeRTOS-Kernel V11.1.0 is fetched for `GCC_RP2040`, and the Raspberry Pi fork at `4f7299d` for `GCC_RP2350_ARM_NTZ` | A FreeRTOS-Kernel source tree to build instead; for `GCC_RP2350_ARM_NTZ` it must hold `portable/ThirdParty/GCC/RP2350_ARM_NTZ`, which upstream FreeRTOS-Kernel does not |
@@ -93,7 +93,7 @@ Read when `ROSETTE_OS` is `freertos`.
 The application creates its tasks and calls `vTaskStartScheduler()`. With the
 stack-overflow or malloc-failed hook on, an application may define
 `vApplicationStackOverflowHook()` or `vApplicationMallocFailedHook()`; one it
-leaves out halts with interrupts off. `examples/wiznet_udp_echo` builds both
+leaves out halts with interrupts off. `examples/udp_echo` builds both
 ways, and its `rosette_config.freertos.cmake` is a complete settings file for a
 FreeRTOS build on any RP2040 or RP2350 board.
 
@@ -120,8 +120,8 @@ set(ROSETTE_FREERTOS_CORES 2)
 
 Two cores do not make Rosette faster. Its network runs on one task, since every
 socket call and the chip's interrupt belong to one task, and that task is best
-pinned to one core with `vTaskCoreAffinitySet()` (`examples/wiznet_udp_echo`
-pins it to core 0). The second core serves application work that would
+pinned to one core with `vTaskCoreAffinitySet()`; `platform::run_main_task()`,
+which the examples start with, pins it to core 0. The second core serves application work that would
 otherwise delay it, such as motion control. Both cores fetch code through the
 one flash cache, so code that runs from flash on both slows each other down;
 critical sections also take a hardware spin lock across cores. The kernel's
@@ -133,12 +133,43 @@ end-to-end latency, not CPU load alone.
 
 ## WIZnet network
 
-Read on boards whose `ROSETTE_BOARD_COMMON` is `rp2_wiznet`.
+Read on boards whose `ROSETTE_BOARD_COMMON` is `wiznet`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
 | `ROSETTE_WIZNET_ARP_CACHE_ENTRIES` | integer ≥ 0, or empty | empty: the RTPS peer limit + 4 | Next hops whose MAC addresses the driver keeps; 0 makes the chip ARP on each change of destination |
 | `ROSETTE_WIZNET_RX_LAYOUT_KIB` | list of KiB per socket, such as `8;2;1;1;1;1;1;1` | empty: the chip's default layout | Receive memory of each chip socket ([mcu_memory_model.md](mcu_memory_model.md)) |
+
+## lwIP network
+
+Read when `ROSETTE_NET_STACK` is `lwip`.
+
+| Setting | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `ROSETTE_NET_RX_RINGS_KIB` | list of KiB per socket, such as `8;4;4;4` | empty: `8;4;4;4` | Receive memory of each socket ([mcu_memory_model.md](mcu_memory_model.md)) |
+| `ROSETTE_NET_RX_RINGS_SECTION` | linker input section, or empty | the board's, or empty: `.bss` | Where the receive memory goes |
+| `LWIP_PATH` | directory | empty: a pinned release is fetched | A local lwIP |
+
+## i.MX RT
+
+Read when `ROSETTE_CHIP` is `imxrt`.
+
+| Setting | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `ROSETTE_IMXRT_DEVICE` | an MCUXpresso SDK device, such as `MIMXRT1062` | the board's | SDK device directory |
+| `ROSETTE_IMXRT_CPU` | an NXP part number, such as `MIMXRT1062DVL6A` | the board's | Part the SDK headers are compiled for |
+| `ROSETTE_IMXRT_SDK_BOARD` | an MCUXpresso SDK board, such as `evkmimxrt1060` | the board's | SDK board whose clock tree the firmware runs |
+| `ROSETTE_IMXRT_FLASH_SIZE_BYTES` | octets | the board's | Size of the boot flash |
+| `ROSETTE_IMXRT_FLEXRAM_ITCM_KIB` | KiB, a multiple of 32 | the board's, or the fused layout | FlexRAM given to ITCM; set all three together |
+| `ROSETTE_IMXRT_FLEXRAM_DTCM_KIB` | KiB, a multiple of 32 | the board's, or the fused layout | FlexRAM given to DTCM |
+| `ROSETTE_IMXRT_FLEXRAM_OCRAM_KIB` | KiB, a multiple of 32 | the board's, or the fused layout | FlexRAM given to OCRAM |
+| `ROSETTE_IMXRT_HEAP_BYTES` | octets | the board's, or `0x4000` | newlib heap |
+| `ROSETTE_IMXRT_STACK_BYTES` | octets | the board's, or `0x4000` | Main stack, which interrupts also use |
+| `ROSETTE_IMXRT_USB_CONSOLE` | `ON`, `OFF` | the board's | `printf()` over USB CDC |
+| `ROSETTE_IMXRT_USB_PRODUCT` | text | the board's | USB product name of that console |
+| `MCUX_SDK_PATH` | directory | empty: a pinned release is fetched | A local MCUXpresso SDK |
+| `CMSIS_PATH` | directory | empty: a pinned release is fetched | A local CMSIS 5 |
+| `TINYUSB_PATH` | directory | empty: a pinned release is fetched | A local TinyUSB, for the USB console |
 
 ## ROS 2 backend
 
@@ -198,6 +229,14 @@ Firmware that uses `rosette::rtps` directly, without `rmw_rosette`, such as
 | `ROSETTE_RTPS_MAX_DATAGRAM_SIZE` | octets | 1472 | Largest UDP payload the link carries; 1472 fits a 1500-octet MTU |
 | `ROSETTE_RTPS_MAX_SAMPLE_SIZE` | octets, above the datagram class and at most 65532 | 4096 | Largest serialized sample sent or received |
 | `ROSETTE_RTPS_MAX_SAMPLE_BLOCKS` | integer ≥ 1 | 2 | Samples larger than one datagram held at once |
+| `ROSETTE_RTPS_MAX_WRITERS` | integer ≥ 0 | 4 | Writers the application creates |
+| `ROSETTE_RTPS_MAX_READERS` | integer ≥ 0 | 4 | Readers the application creates |
+| `ROSETTE_RTPS_MAX_WRITER_DEPTH` | 1 to 255 | 8 | Deepest history a writer keeps |
+| `ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS` | integer ≥ 1 | 8 | Remote matches per local writer or reader |
+| `ROSETTE_RTPS_MATCHED_READERS` | integer ≥ 1, or empty | | ReaderProxy pool all writers share; empty: every writer at its cap |
+| `ROSETTE_RTPS_MATCHED_WRITERS` | integer ≥ 1, or empty | | WriterProxy pool all readers share; empty: every reader at its cap |
+| `ROSETTE_RTPS_MATCH_WAITERS` | integer ≥ 0 | 8 | Matches waiting at once for a proxy |
+| `ROSETTE_RTPS_LOCAL_NAME_BYTES` | octets, or empty | | Octets for every local endpoint's topic and type names; empty: 128 per endpoint |
 
 ## micro-ROS agent backend
 
@@ -259,4 +298,5 @@ Read when `ROSETTE_ENABLE_MICRO_ROS` is `ON`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
-| `WIZNET_UDP_ECHO_NTP_SERVER` | IPv4 address, or empty | empty: only the DHCP-offered server | NTP server `wiznet_udp_echo` asks first |
+| `ADDRESSES_NETWORK` | `kDhcpThenStatic`, `kDhcpThenLinkLocal`, `kStaticOnly`, `kIpv4AndIpv6` | `kDhcpThenStatic` | The `NetworkConfig` in `examples/net/addresses/networks.hpp` that `net_addresses` runs |
+| `UDP_ECHO_NTP_SERVER` | IPv4 address, or empty | empty: only the DHCP-offered server | NTP server `udp_echo` asks first |

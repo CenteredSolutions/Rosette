@@ -45,7 +45,7 @@ public:
      * @param v4    IPv4 provider list manager (required).
      * @param v6    IPv6 manager, or `nullptr`.
      * @param link  Interface to read carrier from, or `nullptr` to trust the
-     *              managers' own state (FreeRTOS+TCP, host).
+     *              managers' own state (host).
      */
     explicit NetworkAddress(AddressManager& v4, AddressManager* v6 = nullptr,
                             NetInterface* link = nullptr) noexcept

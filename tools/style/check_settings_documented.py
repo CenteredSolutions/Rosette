@@ -30,9 +30,10 @@ SOURCE_GLOBS = [
     "cmake/*.cmake",
     "ports/*/*/*.cmake",
     "boards/*/*.cmake",
-    "boards/common/*/*.cmake",
+    "boards/*/*/*.cmake",
     "rmw_rosette/cmake/*.cmake",
     "examples/*/CMakeLists.txt",
+    "examples/*/*/CMakeLists.txt",
 ]
 
 CALL = re.compile(r"^\s*(set|option)\(\s*([A-Z][A-Z0-9_]*)\b((?:[^()]|\([^()]*\))*)\)", re.M)
