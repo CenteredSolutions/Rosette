@@ -13,7 +13,7 @@
 #
 # A value comes from the first of these that sets it:
 #
-#   rosette_config.cmake  >  boards/<name>/board.cmake  >  Rosette's default
+#   rosette_config.cmake  >  boards/<vendor>/<name>/board.cmake  >  Rosette's default
 #
 # The file's values are normal variables, so they shadow cache entries: a
 # -D on the command line changes a setting the file does not set, and has no

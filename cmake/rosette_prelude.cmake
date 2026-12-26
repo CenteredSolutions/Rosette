@@ -31,6 +31,23 @@ if(POLICY CMP0126)
     cmake_policy(SET CMP0126 NEW)
 endif()
 
+# ------------------------------------------------------------
+# Build type: Release unless the caller names one. CMake's own default is
+# no build type at all, which passes no -O flag, so GCC compiles at -O0. On a
+# board running from QSPI flash that is ruinous: at -O0 an IP stack on a
+# 500 MHz Cortex-M7 spent 266 us per received frame and dropped frames in a
+# discovery burst. The Pico SDK applies the same default on its
+# boards; setting it here gives every board the same optimisation.
+# Pass -DCMAKE_BUILD_TYPE=Debug (or RelWithDebInfo) to step through code.
+# ------------------------------------------------------------
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    message(STATUS "Rosette: CMAKE_BUILD_TYPE not set, using Release")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING
+        "Debug | Release | MinSizeRel | RelWithDebInfo" FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS
+        Debug Release MinSizeRel RelWithDebInfo)
+endif()
+
 set(ROSETTE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." CACHE INTERNAL
     "Rosette repository root")
 set(ROSETTE_ROOT "${ROSETTE_SOURCE_DIR}")

@@ -12,8 +12,8 @@
 # chip port links into RAM.
 #
 # The kernel comes from FREERTOS_KERNEL_PATH (environment or -D) when set, or
-# is fetched. Its configuration is the board's: FreeRTOSConfig.h is found in
-# ROSETTE_FREERTOS_CONFIG_DIR (default boards/common/freertos/) and the
+# is fetched. FreeRTOSConfig.h is found in ROSETTE_FREERTOS_CONFIG_DIR, which
+# the chip port may default (ports/chip/rp2/freertos/), and then in the
 # board's directory, and may include the chip SDK's headers that the chip port
 # names in ROSETTE_CHIP_BASE_HEADERS.
 #
@@ -47,10 +47,6 @@ if(NOT DEFINED FREERTOS_PORT)
 endif()
 set(FREERTOS_HEAP 4 CACHE STRING "" FORCE)
 
-if(NOT DEFINED ROSETTE_FREERTOS_CONFIG_DIR)
-  set(ROSETTE_FREERTOS_CONFIG_DIR "${ROSETTE_ROOT}/boards/common/freertos")
-endif()
-
 if(NOT DEFINED ROSETTE_FREERTOS_CORES)
   set(ROSETTE_FREERTOS_CORES 1)
 endif()
@@ -62,7 +58,7 @@ endif()
 if(NOT TARGET freertos_config)
   add_library(freertos_config INTERFACE)
   target_include_directories(freertos_config SYSTEM INTERFACE
-    "${ROSETTE_FREERTOS_CONFIG_DIR}"
+    ${ROSETTE_FREERTOS_CONFIG_DIR}
     "${ROSETTE_BOARD_DIR}")
   target_link_libraries(freertos_config INTERFACE ${ROSETTE_CHIP_BASE_HEADERS})
 endif()
@@ -187,7 +183,7 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM
   # list is read again whenever the kernel it was read from changes. A name
   # the image lacks costs nothing, so one list serves one core and two. A
   # handler is listed under both of its names: with
-  # configUSE_DYNAMIC_EXCEPTION_HANDLERS 0 (as boards/common/freertos/ sets)
+  # configUSE_DYNAMIC_EXCEPTION_HANDLERS 0 (as ports/chip/rp2/freertos/ sets)
   # portmacro.h or FreeRTOSConfig.h compiles it under its isr_* name. At -Os
   # the compiler keeps a `static inline` helper with several callers out of
   # line (each translation unit its own copy, all matched by name), so the
@@ -253,7 +249,7 @@ if(FREERTOS_PORT STREQUAL "GCC_RP2040" OR FREERTOS_PORT STREQUAL "GCC_RP2350_ARM
   # boot ROM), which is outside the kernel library.
   #
   # Cost, in .data: about 1.6 KB of RAM on a single-core image and 2.7 KB on
-  # a dual-core one, on either chip (RP2350 wiznet_udp_echo: +1.5 KB and
+  # a dual-core one, on either chip (RP2350 udp_echo: +1.5 KB and
   # +2.7 KB); flash shrinks, by 5.3 KB on that image, since per-function
   # sections let --gc-sections drop the kernel functions an image never calls.
   target_compile_options(freertos_kernel PRIVATE -ffunction-sections)

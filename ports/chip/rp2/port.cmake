@@ -82,3 +82,10 @@ function(rosette_chip_add_image_outputs target)
   pico_enable_stdio_uart(${target} 0)
   pico_add_extra_outputs(${target})
 endfunction()
+
+# The kernel configuration names this chip's interrupt vectors, priority bits,
+# and SDK interop, so it is this port's. A firmware with its own sets
+# ROSETTE_FREERTOS_CONFIG_DIR. Only a FreeRTOS build reads it.
+if(NOT DEFINED ROSETTE_FREERTOS_CONFIG_DIR)
+  set(ROSETTE_FREERTOS_CONFIG_DIR "${ROSETTE_PORT_DIR}/freertos")
+endif()

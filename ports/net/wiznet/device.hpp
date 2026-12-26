@@ -200,9 +200,17 @@ public:
             return InvalidChipVersion{version, Chip::chip_version()};
         }
 
-        // MACRAW gives the whole buffer memory to socket 0; the other sockets
-        // are unused in this mode. Socket 0's buffer spans the region from
-        // offset 0.
+        // MACRAW gives the whole buffer memory to socket 0, whose buffer spans
+        // the region from offset 0. The other sockets are unused, but a reset
+        // gives each 2 KiB: they return it first, since the sizes together may
+        // not exceed the chip's memory.
+        for (socket_type socket = 0; socket < Chip::socket_count(); ++socket) {
+            if (socket != Chip::macraw_socket()) {
+                write_u8(Chip::socket_tx_buffer_size(socket), 0u);
+                write_u8(Chip::socket_rx_buffer_size(socket), 0u);
+            }
+        }
+
         write_u8(Chip::socket_tx_buffer_size(Chip::macraw_socket()), Chip::socket_tx_buffer_kib());
         write_u8(Chip::socket_rx_buffer_size(Chip::macraw_socket()), Chip::socket_rx_buffer_kib());
         buffers_[Chip::macraw_socket()] = SocketBuffer{
@@ -855,7 +863,7 @@ public:
      *   exchanges datagrams of the requested family only; on the W6x00,
      *   Sn_MR2 holds DHAM_MANUAL exactly when `manual_dest_mac` asked for it.
      * - Covered by: tests/host/wiznet_udp_socket_test.cpp (register sequence),
-     *   TC-NET-WIZ-ARP-014 (Sn_MR2); examples/wiznet_udp_echo on the
+     *   TC-NET-WIZ-ARP-014 (Sn_MR2); examples/udp_echo on the
      *   W6100-EVB-Pico (on the wire).
      *
      * References:
@@ -1005,7 +1013,7 @@ public:
      *   `peer`, from the family's own source address, and to `dest_mac` when
      *   one is given.
      * - Covered by: TC-NET-WIZ-ARP-010, TC-NET-WIZ-ARP-014;
-     *   examples/rtps_chatter (IPv4), examples/wiznet_udp_echo (IPv4 and IPv6)
+     *   examples/rtps_chatter (IPv4), examples/udp_echo (IPv4 and IPv6)
      *   on hardware.
      *
      * References:

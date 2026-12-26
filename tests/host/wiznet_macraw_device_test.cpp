@@ -22,6 +22,7 @@
 
 #include "ports/net/wiznet/macraw_device.hpp"
 #include "ports/net/wiznet/w5100s.hpp"
+#include "ports/net/wiznet/w5500.hpp"
 #include "ports/net/wiznet/w6x00.hpp"
 #include "rosette/net/mac.hpp"
 
@@ -65,6 +66,24 @@ std::string tag(const char* chip, const char* what) {
 template <typename Chip>
 using Fake = fake::FakeWiznetChip<Chip>;
 
+/// @brief TC-NET-WIZ-MACRAW-007: socket 0 has all of the chip's buffer memory, and the sizes of
+/// every socket, 2 KiB each after a reset, add up to no more.
+template <typename Chip>
+void check_buffer_layout(const Fake<Chip>& chip, const char* name) {
+    unsigned tx_total = 0u;
+    unsigned rx_total = 0u;
+    for (uint8_t s = 0u; s < Chip::socket_count(); ++s) {
+        tx_total += chip.tx_bytes(s);
+        rx_total += chip.rx_bytes(s);
+    }
+
+    check(chip.tx_bytes(Chip::macraw_socket()) == tx_total
+              && chip.rx_bytes(Chip::macraw_socket()) == rx_total
+              && tx_total == Chip::socket_tx_buffer_kib() * 1024u
+              && rx_total == Chip::socket_rx_buffer_kib() * 1024u,
+          tag(name, "socket 0 has the whole buffer memory, the others none").c_str());
+}
+
 /// Runs every case on one chip model; the device reaches the fake through `Fake<Chip>&` as its bus.
 template <typename Chip>
 void check_chip(const char* name) {
@@ -87,6 +106,8 @@ void check_chip(const char* name) {
               && chip.bytes(Chip::common_mac_address(), 6u)
                      == std::vector<uint8_t>(kMac2.begin(), kMac2.end()),
           tag(name, "repeat initialise() reprograms SHAR").c_str());
+
+    check_buffer_layout(chip, name);
 
     // TC-NET-WIZ-MACRAW-002: send_frame() transmits the frame's octets
     // unchanged from socket 0, and max_frame_size() is the chip's limit.
@@ -167,6 +188,7 @@ void check_chip(const char* name) {
 
 int main() {
     check_chip<wiz::W5100S>("W5100S");
+    check_chip<wiz::W5500>("W5500");
     check_chip<wiz::W6100>("W6100");
     check_chip<wiz::W6300>("W6300");
     return test_summary();

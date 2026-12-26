@@ -6,7 +6,7 @@
  * @brief Default FreeRTOS failure hooks, which halt as configASSERT does.
  *
  * A kernel configuration that turns on the stack-overflow or malloc-failed
- * hook (boards/common/freertos/FreeRTOSConfig.h does both) makes the kernel
+ * hook (ports/chip/rp2/freertos/FreeRTOSConfig.h does both) makes the kernel
  * call these functions. An application replaces either one by defining it:
  * this file is compiled into the kernel library (port.cmake), so the linker
  * takes it only for a hook nothing else defines, and both are weak, so an
