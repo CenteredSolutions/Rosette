@@ -19,7 +19,7 @@ namespace rosette::net::freertos {
 /**
  * FreeRTOS + TCP does not include support for UDP multicasting out of the box.
  * This class implements IGMPv2 and MLDv1 to provide that support.
- * 
+ *
  * It is designed to be used in conjunction with the FreeRtosSocketProvider and
  * should work with any Socket implementation that uses that provider. It is not
  * designed to be used directly by application code, but rather as a helper for
@@ -29,17 +29,13 @@ namespace rosette::net::freertos {
  */
 class MulticastService {
 public:
-    using OutputFunction = bool (*)(NetworkInterface_t* interface,
-                                    const uint8_t* frame,
-                                    std::size_t length,
-                                    void* context) noexcept;
+    using OutputFunction = bool (*)(NetworkInterface_t* interface, const uint8_t* frame,
+                                    std::size_t length, void* context) noexcept;
 
     void configure_output(OutputFunction output, void* context) noexcept;
     int join_group(const SocketMulticastMembership& membership) noexcept;
-    int leave_group(const SocketMulticastMembership& membership,
-                    bool send_leave = true) noexcept;
-    void process_frame(const uint8_t* frame,
-                       std::size_t length,
+    int leave_group(const SocketMulticastMembership& membership, bool send_leave = true) noexcept;
+    void process_frame(const uint8_t* frame, std::size_t length,
                        NetworkInterface_t* interface) noexcept;
     void periodic() noexcept;
 
@@ -58,7 +54,8 @@ private:
     };
 
     static uint32_t membership_group_address(const SocketMulticastMembership& membership) noexcept;
-    static uint32_t membership_interface_address(const SocketMulticastMembership& membership) noexcept;
+    static uint32_t membership_interface_address(
+        const SocketMulticastMembership& membership) noexcept;
     static bool is_unspecified_ipv6(const std::array<uint8_t, 16>& address) noexcept;
     static bool tick_due(TickType_t now, TickType_t due) noexcept;
     static bool tick_before(TickType_t lhs, TickType_t rhs) noexcept;
@@ -66,18 +63,16 @@ private:
     static bool is_ipv6_multicast(const std::array<uint8_t, 16>& address) noexcept;
     static TickType_t response_delay_ticks(uint8_t max_response_time,
                                            uint32_t group_address) noexcept;
-    static TickType_t response_delay_ticks_ipv6(uint16_t max_response_time_ms,
-                                                const std::array<uint8_t, 16>& group_address) noexcept;
+    static TickType_t response_delay_ticks_ipv6(
+        uint16_t max_response_time_ms, const std::array<uint8_t, 16>& group_address) noexcept;
 
     NetworkEndPoint_t* find_ipv4_endpoint(uint32_t interface_address) noexcept;
     NetworkEndPoint_t* find_ipv6_endpoint(const SocketMulticastMembership& membership) noexcept;
     MembershipEntry* find_membership(const SocketMulticastMembership& membership) noexcept;
     MembershipEntry* find_free_entry() noexcept;
-    bool send_igmp_message(const MembershipEntry& entry,
-                           uint8_t type,
+    bool send_igmp_message(const MembershipEntry& entry, uint8_t type,
                            uint32_t destination_address) noexcept;
-    bool send_mld_message(const MembershipEntry& entry,
-                          uint8_t type,
+    bool send_mld_message(const MembershipEntry& entry, uint8_t type,
                           const std::array<uint8_t, 16>& destination_address) noexcept;
     void add_allowed_mac(const MembershipEntry& entry) noexcept;
     void remove_allowed_mac(const MembershipEntry& entry) noexcept;
@@ -89,4 +84,4 @@ private:
 
 MulticastService& freertos_multicast_service() noexcept;
 
-}  // namespace rosette::net
+}  // namespace rosette::net::freertos

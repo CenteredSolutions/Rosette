@@ -6,7 +6,7 @@
 Architecture:
     Rosette runs on any combination of one chip port (rp2, host, ...), one OS
     port (baremetal, freertos, posix, ...), and one network port (a WIZnet
-    chip's hardware sockets, FreeRTOS+TCP, lwIP, POSIX sockets, ...). A board under
+    chip's hardware sockets, lwIP, FreeRTOS+TCP, POSIX sockets, ...). A board under
     boards/ names one of each. The code that touches a vendor SDK, an RTOS, or
     a host OS lives under ports/<axis>/<name>/; everything else in the tree is
     portable and reaches the port only through the contracts in
@@ -68,6 +68,8 @@ _FAMILIES = {
         r"^(sys|arpa|netinet|net)/"
         r"|^(unistd|pthread|fcntl|poll|netdb|ifaddrs|dlfcn|signal|sched|termios|syslog)\.h$"),
     "board": re.compile(r"^(board_config|board)\.h$"),
+    "mcux_sdk": re.compile(
+        r"^fsl_\w+\.h$|^(MIMXRT|MCX|LPC|MK)\w*\.h$|^(clock_config|pin_mux|core_cm\d+)\.h$"),
 }
 _ALL = frozenset(_FAMILIES)
 
@@ -81,6 +83,7 @@ _BANNED = frozenset({"wiznet_iolib"})
 # path that matches no zone is portable and may include no family.
 _ZONES = (
     ("ports/chip/rp2/", {"pico_sdk", "board"}, "ports/chip/rp2/"),
+    ("ports/chip/imxrt/", {"mcux_sdk", "board"}, "ports/chip/imxrt/"),
     ("ports/chip/host/", {"posix"}, "ports/chip/host/"),
     ("ports/chip/stub/", set(), "ports/chip/stub/"),
     ("ports/os/baremetal/", set(), "ports/os/baremetal/"),
@@ -101,7 +104,7 @@ _ZONES = (
 # Macros that name a chip, OS, or network stack. Portable code that branches
 # on one of these carries a port inside it.
 _PORT_MACRO = re.compile(
-    r"\b(ROSETTE_OS_\w+|ROSETTE_CHIP_\w+|ROSETTE_FREERTOS_TCP|PICO_\w+|LIB_PICO_\w+"
+    r"\b(ROSETTE_OS_\w+|ROSETTE_CHIP_\w+|PICO_\w+|LIB_PICO_\w+"
     r"|__linux__|__APPLE__|_WIN32|ESP_PLATFORM|__ZEPHYR__)\b")
 _INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 _CONDITIONAL = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif)\b(.*)")

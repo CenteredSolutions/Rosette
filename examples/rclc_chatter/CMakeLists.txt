@@ -12,6 +12,14 @@
 #         -DROSETTE_ROS2_C_STACK_DIR=$PWD/build-micro-ros-pico2/firmware/mcu_ws/install
 #   cmake --build build-hw/pico2 --target rclc_chatter
 #   tools/pico_uf2_flash.py build-hw/pico2/examples/rclc_chatter/rclc_chatter.uf2 --monitor 60
+#
+# MIMXRT1020-EVK (Cortex-M7, its own C client stack), flashed through its
+# on-board DAPLink:
+#
+#   cmake -S . -B build-hw/rt1020-evk -DROSETTE_BOARD=mimxrt1020-evk \
+#         -DROSETTE_ROS2_C_STACK_DIR=$PWD/build-micro-ros-imxrt/firmware/mcu_ws/install
+#   cmake --build build-hw/rt1020-evk --target rclc_chatter
+#   pyocd flash -t mimxrt1020 build-hw/rt1020-evk/examples/rclc_chatter/rclc_chatter.hex
 if(NOT TARGET rosette_bsp)
     return()
 endif()
@@ -22,7 +30,8 @@ endif()
 # remote endpoints, matches) keep their board or command-line values. A build
 # tree has one rmw_rosette_static, sized by the first example that includes
 # rmw_rosette_firmware.cmake: on a WIZnet board led_files does, with its five
-# services, so these apply where rclc_chatter is the only rclc example.
+# services, so these apply where rclc_chatter is the only rclc example
+# (the MIMXRT1020-EVK).
 set(RMW_ROSETTE_MAX_PUBLISHERS 1)
 set(RMW_ROSETTE_MAX_SUBSCRIPTIONS 1)
 set(RMW_ROSETTE_MAX_SERVICES 0)

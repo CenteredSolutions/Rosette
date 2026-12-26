@@ -73,6 +73,11 @@ add_host_test(wiznet_udp_socket_test)
 add_host_test(wiznet_socket_layout_test)
 add_host_test(wiznet_slaac_provider_test)
 
+# The lwIP backend's socket receive rings and the table that lends them.
+find_package(Threads REQUIRED)
+add_host_test(receive_ring_test)
+target_link_libraries(receive_ring_test PRIVATE Threads::Threads)
+
 # WIZnet MACRAW mode behind the rosette::net::MacDevice contract.
 add_host_test(wiznet_macraw_device_test)
 

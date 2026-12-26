@@ -147,9 +147,6 @@ than a microcontroller's few peers; the table at the top of
    system defaults are not resolved, depth is capped by the history pool, and
    durability is reported as requested. `ignore_local_publications` is not
    applied.
-7. **FreeRTOS+TCP board network.** The network port forwards to the board
-   network (`rosette/net/board_network.hpp`), which hosts and WIZnet boards
-   implement; FreeRTOS+TCP boards do not yet.
 
 ## Verification
 

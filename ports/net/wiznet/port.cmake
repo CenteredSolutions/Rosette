@@ -13,9 +13,7 @@
 # only a socket-offload chip needs it, since a MAC-level stack brings its own.
 #
 # The same driver also serves a MAC-level stack: macraw_device.hpp presents the
-# chip in MACRAW mode as a rosette::net::MacDevice, which ports/net/freertos_tcp
-# consumes; that build does not include this file, and the board composition
-# reaches the headers on its own.
+# chip in MACRAW mode as a rosette::net::MacDevice.
 #
 # Code outside this directory names the driver's headers by their path from
 # the repository root ("ports/net/wiznet/device.hpp"); names such as
