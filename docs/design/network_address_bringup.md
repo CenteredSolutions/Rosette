@@ -3,8 +3,8 @@
 Scope: how a Rosette interface acquires and keeps its addresses. On the
 WIZnet hardware-socket path that is IPv4 (DHCP, RFC 3927 link-local, static,
 duplicate-address reaction, carrier supervision) and, on the W6100 / W6300,
-IPv6 stateless autoconfiguration; on FreeRTOS+TCP it is an observer of the
-stack's own addressing. What a user configures is in
+IPv6 stateless autoconfiguration; on lwIP the stack
+does its own addressing. What a user configures is in
 [../network_configuration.md](../network_configuration.md).
 
 `rosette/net/board_network.hpp` is the composition every WIZnet
@@ -49,8 +49,8 @@ Four small pieces bring an interface online:
   isn't the chip driver needs three things from the hardware: write the chosen
   address (`apply(const AddressLease&)` — clears when `has_address` is false),
   report duplicates (`bool conflict()`), and report carrier (`bool link_up()`).
-  WIZnet supplies `wiznet::WiznetInterface<Chip,Bus>`; FreeRTOS+TCP owns its
-  endpoint and uses `NullNetInterface` (always up).
+  WIZnet supplies `wiznet::WiznetInterface<Chip,Bus>`; a
+  provider that only observes uses `NullNetInterface` (always up).
 
 Nothing in the address layer blocks: `main()` calls `poll(now)` every iteration and services the protocol stack
 only while `has_address()` holds. `wait_stable()` is an opt-in for firmware
@@ -300,15 +300,12 @@ verify the part, set socket mode with the MAC) and does not wait for the PHY
 separately: `NetworkAddress` starts the managers when carrier first comes up,
 exactly as it does after any later carrier loss.
 
-## FreeRTOS+TCP path
+## lwIP path
 
-`freertos::FreeRtosObserver` only *observes* — it maps the first IPv4
-endpoint that is up (and an IPv6 one, a global address first) into an
-`AddressLease`, classifying
-`169.254/16` → `zeroconf_v4` and `fe80::/10` → `link_local_v6`. The stack does
-DHCP, AutoIP fallback (`ipconfigDHCP_FALL_BACK_AUTO_IP` = `1`), RA/SLAAC, and DAD
-itself. Give the v4 observer to a `v4` manager and the v6 observer to a `v6`
-manager (each list is just that one provider), then combine with `NetworkAddress`.
+lwIP does DHCP, the link-local fallback (its DHCP and AutoIP cooperate), router
+discovery, SLAAC, and DAD itself. `ports/net/lwip/board_network.cpp` starts what
+the `NetworkConfig` asks for and reports the addresses the netif holds; it uses
+none of the managers above.
 
 ## W6100 / W6300 hardware IPv6
 

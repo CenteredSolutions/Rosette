@@ -18,6 +18,11 @@ project(rosette C CXX ASM)
 set(CMAKE_C_STANDARD   11)
 set(CMAKE_CXX_STANDARD 17)
 
+# ROSETTE_SANITIZE for the boards that are host processes (posix, linux-tap).
+if(NOT CMAKE_CROSSCOMPILING)
+    include(cmake/rosette_sanitizers.cmake)
+endif()
+
 include(cmake/micro_ros.cmake)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

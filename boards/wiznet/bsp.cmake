@@ -11,10 +11,6 @@
 #   wiznet_board_types.hpp        BoardChip / BoardBus / BoardDevice from board_config.h
 #   wiznet_board_network.cpp      rosette/net/board_network.hpp over the chip's hardware
 #                                 sockets (ROSETTE_NET_STACK=wiznet)
-#   wiznet_macraw_interface.cpp   ports/net/freertos_tcp/freertos_tcp_board_interface.hpp:
-#                                 the chip in MACRAW mode (ports/net/wiznet/macraw_device.hpp)
-#                                 as FreeRTOS+TCP's network interface
-#                                 (ROSETTE_NET_STACK=freertos_tcp)
 #
 # The composition names the WIZnet driver from the repository root
 # ("ports/net/wiznet/device.hpp").
@@ -22,8 +18,6 @@ target_include_directories(rosette_bsp PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${ROSETT
 
 if(ROSETTE_NET_STACK STREQUAL "wiznet")
   target_sources(rosette_bsp PRIVATE ${CMAKE_CURRENT_LIST_DIR}/wiznet_board_network.cpp)
-elseif(ROSETTE_NET_STACK STREQUAL "freertos_tcp")
-  target_sources(rosette_bsp PRIVATE ${CMAKE_CURRENT_LIST_DIR}/wiznet_macraw_interface.cpp)
 else()
   message(FATAL_ERROR "boards/wiznet: no composition for ROSETTE_NET_STACK=${ROSETTE_NET_STACK}")
 endif()

@@ -16,8 +16,8 @@
  * hook, and it is the only one.
  *
  * WIZnet supplies `wiznet::WiznetInterface<Chip,Bus>`. A DHCP client writes its
- * own lease, so its provider only ever calls `conflict()`. The FreeRTOS+TCP
- * observer owns nothing and uses `NullNetInterface` (the stack handles carrier).
+ * own lease, so its provider only ever calls `conflict()`. A provider that
+ * only observes a stack's addresses uses `NullNetInterface`.
  */
 
 #include "address_provider.hpp"
@@ -55,7 +55,7 @@ public:
      *
      * Read live each call. `NetworkAddress` supervises this: a carrier drop
      * releases the address, and its return kicks a fresh acquisition. Backends
-     * whose stack owns link state (FreeRTOS+TCP) leave this `LinkState::up`.
+     * whose stack owns link state leave this `LinkState::up`.
      */
     virtual LinkState link_state() noexcept { return LinkState::up; }
 
