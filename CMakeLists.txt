@@ -18,6 +18,11 @@ project(rosette C CXX ASM)
 set(CMAKE_C_STANDARD   11)
 set(CMAKE_CXX_STANDARD 17)
 
+# ROSETTE_SANITIZE for the boards that are host processes (posix, linux-tap).
+if(NOT CMAKE_CROSSCOMPILING)
+    include(cmake/rosette_sanitizers.cmake)
+endif()
+
 include(cmake/micro_ros.cmake)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -201,6 +206,11 @@ add_subdirectory(examples/led_files)
 add_subdirectory(examples/rtps_chatter)
 add_subdirectory(examples/rclc_chatter)
 add_subdirectory(examples/udp_echo)
+add_subdirectory(examples/net/addresses)
+add_subdirectory(examples/net/udp_poll)
+add_subdirectory(examples/net/udp_poll_many)
+add_subdirectory(examples/net/udp_service)
+add_subdirectory(examples/ros/rclc_udp_service)
 
 message(STATUS "")
 message(STATUS "Rosette build configuration")

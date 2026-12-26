@@ -35,8 +35,7 @@ struct ITransport {
     // Largest RTPS message (one UDP datagram payload) this transport may
     // send. Writers split larger samples into DATA_FRAG submessages so no
     // datagram exceeds it, which keeps traffic free of IP fragmentation on
-    // links and stacks that cannot reassemble (WIZnet hardware UDP,
-    // FreeRTOS+TCP). 65507 is the IPv4 UDP maximum.
+    // links and stacks that cannot reassemble (WIZnet hardware UDP). 65507 is the IPv4 UDP maximum.
     virtual uint32_t max_datagram_size() const noexcept { return 65507u; }
 
     // Local ports used for SPDP/SEDP/user-data locator advertisement.
@@ -106,7 +105,7 @@ struct ITransportRuntime {
  *
  * The concrete backend is selected by the supplied `SocketProvider`, so the
  * RTPS code does not know whether packets travel through POSIX sockets,
- * FreeRTOS+TCP, or a WIZnet offload path.
+ * lwIP, or a WIZnet offload path.
  */
 /**
  * @brief Datagram counters for verifying fragmentation behavior.

@@ -38,7 +38,7 @@ by default and accepts any stock RMW (`ROSETTE_PEER_RMW`).
  │   MultiBufPool ─ every payload octet                               │
  ├────────────────────────────────────────────────────────────────────┤
  │ rosette::net                       include/rosette/net             │
- │   SocketProvider: POSIX │ WIZnet hardware UDP │ FreeRTOS+TCP       │
+ │   SocketProvider: POSIX │ WIZnet hardware UDP │ lwIP               │
  │   address providers: DHCP, IPv4 link-local, static, IPv6 SLAAC     │
  ├────────────────────────────────────────────────────────────────────┤
  │ rosette::platform                  include/rosette/platform        │
@@ -202,7 +202,7 @@ application. `examples/storage_demo` exercises it on a host.
 | `include/rosette/net/wiznet` | register-level WIZnet driver templated on chip and bus |
 | `include/rosette/platform`, `src/platform` | the platform contract (`platform.hpp`, `flash.hpp`, `gpio_interrupt.hpp`, `chip_sync.hpp`) and WallClock |
 | `ports/os/<name>`, `ports/chip/<name>` | platform ports: OS layers (`rosette_os_port.hpp`), chip layers (clock, flash, GPIO, buses, LittleFS volume, and an optional `prelude.cmake` for the toolchain); each has a `port.cmake`, and `stub` is the template |
-| `ports/net/<name>` | network ports: `posix` (BSD sockets and the host board network), `wiznet` (the chip's hardware sockets), `freertos_tcp` (FreeRTOS+TCP adapters; no board network yet) |
+| `ports/net/<name>` | network ports: `posix` (BSD sockets and the host board network), `wiznet` (the chip's hardware sockets), `lwip` (lwIP on the task that makes the socket calls) |
 | `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
 | `boards/<vendor>/<name>` | `board.cmake` (chip, OS, and network ports, pins), `board_config.h` (pins, chip), `board_init.c` |
 | `boards/wiznet/` | beside WIZnet's own boards, the composition every board with a WIZnet chip shares: `board.h`, driver types over the chip port's bus, the WIZnet board network |
