@@ -56,7 +56,14 @@
 
 #pragma once
 
+#include "table_index.hpp"
+#include "types.hpp"
+#include "uninitialized_array.hpp"
+
 #include <stdint.h>
+#include <algorithm>
+#include <cstddef>
+#include <new>
 
 namespace rosette::rtps {
 
@@ -69,6 +76,10 @@ namespace rosette::rtps {
 #ifndef RTPS_MIN_MATCHES_PER_ENDPOINT
 #  define RTPS_MIN_MATCHES_PER_ENDPOINT 1
 #endif
+
+/// Number of one endpoint's matches: one octet, or two where an endpoint may match 255 or more.
+using MatchCount = TableIndex<std::max<size_t>(
+    {RTPS_MAX_PEERS, RTPS_MAX_MATCHED_READERS, RTPS_MAX_MATCHED_WRITERS})>;
 
 /// Index of a proxy in its pool.
 using ProxyIndex = uint16_t;
@@ -85,9 +96,9 @@ constexpr ProxyIndex kNoProxy = 0xFFFFu;
  */
 struct ProxyList {
     ProxyIndex head = kNoProxy;  ///< First bound proxy, in bind order.
-    uint8_t count = 0u;          ///< Proxies bound.
-    uint8_t floor = 0u;          ///< Matches always granted.
-    uint8_t cap = 0u;            ///< Most matches at once.
+    MatchCount count = 0u;       ///< Proxies bound.
+    MatchCount floor = 0u;       ///< Matches always granted.
+    MatchCount cap = 0u;         ///< Most matches at once.
 };
 
 /**
@@ -209,7 +220,8 @@ protected:
 private:
     ProxyIndex* links_;
     uint16_t capacity_;
-    ProxyIndex free_head_;
+    ProxyIndex free_head_ = kNoProxy;  ///< Released proxies, last released first.
+    ProxyIndex used_ = 0u;  ///< Proxies [used_, capacity_) were never bound, nor written.
     uint16_t free_count_;
     uint16_t reserved_ = 0u;
 };
@@ -225,7 +237,17 @@ private:
 template <class Proxy>
 class TypedProxyPool : public ProxyPool {
 public:
-    /// @brief The proxy at `index`, which is less than capacity().
+    /// @brief ProxyPool::bind(), with the proxy reset to Proxy{}.
+    ProxyIndex bind(ProxyList& list) noexcept {
+        const ProxyIndex index = ProxyPool::bind(list);
+        if (index != kNoProxy) {
+            new (&proxies_[index]) Proxy{};
+        }
+
+        return index;
+    }
+
+    /// @brief The proxy at `index`, which bind() returned.
     Proxy& operator[](ProxyIndex index) noexcept { return proxies_[index]; }
 
     const Proxy& operator[](ProxyIndex index) const noexcept { return proxies_[index]; }
@@ -304,8 +326,8 @@ namespace detail {
 /// constructed before the pool that links it.
 template <class Proxy, uint16_t N>
 struct ProxyPoolSlots {
-    Proxy proxies[N];
-    ProxyIndex links[N];
+    UninitializedArray<Proxy, N> proxies;
+    UninitializedArray<ProxyIndex, N> links;
 };
 }  // namespace detail
 
@@ -340,7 +362,8 @@ class ProxyPoolStorage : private detail::ProxyPoolSlots<Proxy, N>, public TypedP
     static_assert(N >= 1u && N < kNoProxy, "a pool holds 1 to 65,534 proxies");
 
 public:
-    ProxyPoolStorage() noexcept : TypedProxyPool<Proxy>(this->proxies, this->links, N) {}
+    ProxyPoolStorage() noexcept
+        : TypedProxyPool<Proxy>(this->proxies.data(), this->links.data(), N) {}
 };
 
 }  // namespace rosette::rtps
