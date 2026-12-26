@@ -14,6 +14,8 @@ Keep files short, each opening with an intro to what it holds. Name a file for w
 - A blank line separates the logical steps of a function.
 - A `}` alone on its line is followed by a blank line, unless the next line is another `}`, `else`, the `while` of a
   `do` loop, or a `case` label.
+- One-line definitions that read as a table (a chip's register offsets, a set of `constexpr` traits) may sit on
+  consecutive lines. Start a new group with a blank line and a heading comment.
 
 ```cpp
 for (auto& proxy : proxies_) {
@@ -25,6 +27,12 @@ for (auto& proxy : proxies_) {
 }
 
 return proxies_.size();
+```
+
+```cpp
+// ── common registers ──
+static constexpr address_type common_mode() { return reg(0x0000u, common_block()); }     // MR
+static constexpr address_type common_gateway() { return reg(0x0001u, common_block()); }  // GAR
 ```
 
 ## Wrapped expressions

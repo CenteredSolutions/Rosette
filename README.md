@@ -43,8 +43,8 @@ build time from a few application limits, and nothing is allocated per message.
 `rclc_chatter` takes about 100 KB of static RAM and 285 KB of flash
 ([where it goes](docs/mcu_memory_model.md#where-the-ram-goes)).
 
-**Networking in silicon.** WIZnet W5100S, W6100, and W6300 chips run UDP in
-hardware over SPI and wake the firmware on their INT pin. Rosette brings the
+**Networking in silicon.** WIZnet W5100S, W5500, W6100, and W6300 chips run UDP
+in hardware over SPI and wake the firmware on their INT pin. Rosette brings the
 address up for you: DHCP with link-local fallback, lease renewal, recovery
 when the cable returns, and IPv6 link-local and SLAAC on the W6100 and W6300.
 
@@ -77,7 +77,7 @@ agent backend: finding the agent, pinging it, and reconnecting.
  rosette::rtps        SPDP/SEDP, StatefulWriter/Reader, DATA_FRAG, buffer pool
  rosette::net         SocketProvider: POSIX │ WIZnet hardware UDP │ FreeRTOS+TCP
  rosette::platform    OS (posix │ freertos │ baremetal) × chip (host │ rp2)
- boards/<name>        pins, chip, Pico SDK board
+ boards/<vendor>/<name>  pins, chip, Pico SDK board
 ```
 
 [docs/architecture.md](docs/architecture.md) follows a sample through every
@@ -92,16 +92,16 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | --- | --- | --- | --- | :---: | --- |
 | `w5100s-evb-pico` | RP2040 | W5100S | SPI | | – |
 | `w5100s-evb-pico2` | RP2350 | W5100S | SPI | | `rclc_chatter`, `rtps_chatter`, `led_files` |
-| `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `wiznet_udp_echo`, `rclc_chatter`, `led_files` |
+| `w6100-evb-pico` | RP2040 | W6100 | SPI | ✔ | `udp_echo`, `rclc_chatter`, `led_files` |
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 
 Every board builds every firmware example and runs bare metal. Every board
-also builds `wiznet_udp_echo` on FreeRTOS, with one settings line
+also builds `udp_echo` on FreeRTOS, with one settings line
 ([configuration](docs/configuration.md#freertos)); the FreeRTOS images have
 not been run on these boards. "Verified on
 hardware" names the examples run on the board against stock ROS 2, or for
-`wiznet_udp_echo` against a Linux host; an image not listed links and has not
+`udp_echo` against a Linux host; an image not listed links and has not
 been run. The W6300 has no `SEND_MAC` command, so whether it addresses RTPS
 discovery multicast correctly is checked when a ROS example first runs on one;
 the W6100 does, as `rclc_chatter` shows. On a host, `ROSETTE_BOARD=posix` builds `rmw_rosette` over
@@ -176,8 +176,8 @@ first with the echo example:
 ```bash
 cmake -S . -B build-hw/w6100-pico -DROSETTE_BOARD=w6100-evb-pico \
       -DROSETTE_ROS2_C_STACK_DIR=$PWD/build-micro-ros-pico/firmware/mcu_ws/install
-cmake --build build-hw/w6100-pico --target wiznet_udp_echo rclc_chatter
-tools/pico_uf2_flash.py build-hw/w6100-pico/examples/wiznet_udp_echo/wiznet_udp_echo.uf2 --monitor 30
+cmake --build build-hw/w6100-pico --target udp_echo rclc_chatter
+tools/pico_uf2_flash.py build-hw/w6100-pico/examples/udp_echo/udp_echo.uf2 --monitor 30
 ```
 
 [GETTING_STARTED.md](GETTING_STARTED.md) walks through each step: installing
@@ -190,7 +190,7 @@ starting your own firmware project.
 | --- | --- |
 | Interop with stock ROS 2 middleware: topics, services, large messages, graph | [Compatibility](#compatibility) |
 | A stock `rclc` node on an RP2350 + W5100S board, no RTOS, talking to unconfigured Fast DDS; rcl heap steady at ~4 KB | `examples/rclc_chatter` on the W5100S-EVB-Pico2 |
-| Dual-stack networking on an RP2040 + W6100 board: DHCP, IPv6 link-local and SLAAC global, ping and UDP echo over each | `examples/wiznet_udp_echo` on the W6100-EVB-Pico |
+| Dual-stack networking on an RP2040 + W6100 board: DHCP, IPv6 link-local and SLAAC global, ping and UDP echo over each | `examples/udp_echo` on the W6100-EVB-Pico |
 | DDSI-RTPS protocol statements, by spec section | `tests/spec` (`TC-<AREA>-<section>-<seq>`) |
 
 ### Known limitations
@@ -245,11 +245,11 @@ Each limitation is tracked against the upstream ROS 2 conformance suites in
 | `include/rosette/platform` | the platform contract (OS × chip) |
 | `ports/` | ports: `ports/os/<name>`, `ports/chip/<name>` (`stub` in each is the template for a new one), `ports/net/<name>` |
 | `include/rosette/storage`, `src/storage` | LittleFS volume and file store |
-| `boards/` | board definitions, and `boards/common/` compositions they share |
+| `boards/` | board definitions by vendor; `boards/wiznet/` also holds what every board with a WIZnet chip shares |
 | `cmake/` | board selection, port lookup, RTPS and firmware build modules, dependency fetchers |
 | `examples/` | firmware and host examples, current and planned: [examples/README.md](examples/README.md) |
 | `tests/` | `spec` (conformance), `loopback`, `host`, `platform`, `ros2` (interop) |
-| `tools/` | `pico_uf2_flash.py` (flash a board, follow its console), `wiznet_udp_echo_probe.py` (ping and echo every board address) |
+| `tools/` | `pico_uf2_flash.py` (flash a board, follow its console), `udp_echo_probe.py` (ping and echo every board address) |
 
 </details>
 

@@ -88,6 +88,12 @@ elseif(CASE STREQUAL "unknown_name_fails")
     configure(FAIL)
     expect_in("sets ROSETTE_RTPS_MAX_PERES, which is not a Rosette setting")
 
+elseif(CASE STREQUAL "matched_endpoints_above_a_byte_fails")
+    # An endpoint counts its matches in an octet.
+    write_settings("${settings}" "set(ROSETTE_BOARD posix)" "set(ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS 256)")
+    configure(FAIL)
+    expect_in("ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS .256. must be 1 to 255")
+
 elseif(CASE STREQUAL "removed_line_reverts")
     write_settings("${settings}" "set(ROSETTE_BOARD posix)" "set(ROSETTE_RTPS_MAX_PEERS 5)")
     configure(OK)
@@ -116,6 +122,25 @@ elseif(CASE STREQUAL "settings_file_from_another_path")
     configure(OK -DROSETTE_CONFIG=${variant})
     expect_in("Rosette settings: ${variant}")
     expect_in("probe defs=RTPS_MAX_PEERS=3;")
+
+elseif(CASE STREQUAL "board_found_in_project_folders")
+    # The project's own boards, with and without a vendor folder; a name two
+    # vendors use needs the vendor.
+    set(boards "${project_dir}/boards")
+    foreach(board plain acme/twin zenith/twin acme/single)
+        configure_file(${ROSETTE_DIR}/boards/host/posix/board.cmake ${boards}/${board}/board.cmake COPYONLY)
+        configure_file(${ROSETTE_DIR}/boards/host/posix/board_config.h ${boards}/${board}/board_config.h COPYONLY)
+    endforeach()
+
+    foreach(board plain single zenith/twin)
+        configure(OK -DROSETTE_BOARD_DIRS=${boards} -DROSETTE_BOARD=${board})
+        expect_in("Board dir   : ${boards}/[a-z/]*${board}\n")
+    endforeach()
+
+    configure(FAIL -DROSETTE_BOARD_DIRS=${boards} -DROSETTE_BOARD=twin)
+    expect_in("'twin' is ambiguous")
+    configure(FAIL -DROSETTE_BOARD_DIRS=${boards} -DROSETTE_BOARD=absent)
+    expect_in("Unknown Rosette board 'absent'")
 
 else()
     message(FATAL_ERROR "unknown case ${CASE}")

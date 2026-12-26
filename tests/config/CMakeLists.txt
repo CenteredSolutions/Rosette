@@ -3,7 +3,7 @@
 
 # tests/config: a firmware project's rosette_config.cmake (cmake/rosette_config.cmake,
 # docs/configuration.md). Each test configures a small firmware project on the
-# posix board, the way a real one is laid out, and checks the values Rosette
+# posix board (or a copy of it), the way a real one is laid out, and checks the values Rosette
 # builds with. The tests share one download directory, so they run serially.
 
 cmake_minimum_required(VERSION 3.21)
@@ -16,10 +16,12 @@ foreach(test_case
         limit_on_first_configure
         board_choice_overridden
         unknown_name_fails
+        matched_endpoints_above_a_byte_fails
         removed_line_reverts
         command_line_sets_other_settings
         no_settings_file
-        settings_file_from_another_path)
+        settings_file_from_another_path
+        board_found_in_project_folders)
     add_test(NAME config.${test_case}
              COMMAND ${CMAKE_COMMAND}
                      -DCASE=${test_case}

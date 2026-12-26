@@ -5,6 +5,28 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
+## [Unreleased]
+
+### Added
+
+- `platform::run_main_task()`, which starts an application's main loop on bare metal
+  or as a FreeRTOS task. `examples/udp_echo` (formerly `wiznet_udp_echo`),
+  `rtps_chatter`, and `rclc_chatter` use it and build for any board with a network.
+- The WIZnet driver supports the W5500.
+- `ROSETTE_RTPS_MAX_WRITERS`, `ROSETTE_RTPS_MAX_READERS`, and the settings beside them
+  in `docs/configuration.md` size the RTPS participant for the endpoints a firmware
+  creates. The defaults allow four of each, as in 0.2.0, and hold 1 KiB of topic and
+  type names, where 0.2.0 held 2 KiB; `ROSETTE_RTPS_LOCAL_NAME_BYTES` raises that.
+
+### Changed
+
+- Boards are grouped by vendor: `boards/wiznet/w5100s-evb-pico2`.
+  `ROSETTE_BOARD` names are unchanged, and a project's own `ROSETTE_BOARD_DIRS` may keep its boards one level deep.
+- **Breaking:** `ROSETTE_BOARD_COMMON` is `wiznet` for every board with a WIZnet chip
+  (formerly `rp2_wiznet`), and names the folder `boards/wiznet/`. There is no
+  `boards/common/`: the RP2 `FreeRTOSConfig.h` is in `ports/chip/rp2/freertos/`.
+- A build that names no `CMAKE_BUILD_TYPE` is a Release build.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
@@ -95,5 +117,6 @@ First public release, under the Apache License 2.0.
   to unrelated private projects were removed, author addresses were unified,
   and commits were signed off; dates are as recorded.
 
-[Unreleased]: https://github.com/CenteredSolutions/Rosette/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/CenteredSolutions/Rosette/compare/v0.2...HEAD
+[0.2.0]: https://github.com/CenteredSolutions/Rosette/releases/tag/v0.2
 [0.1.0]: https://github.com/CenteredSolutions/Rosette/releases/tag/v0.1.0
