@@ -123,6 +123,23 @@ elseif(CASE STREQUAL "settings_file_from_another_path")
     expect_in("Rosette settings: ${variant}")
     expect_in("probe defs=RTPS_MAX_PEERS=3;")
 
+elseif(CASE STREQUAL "ram_code_set_by_the_project")
+    # A project that includes the module itself, with CMP0126 OLD: its own
+    # list wins over the board's default, and so does an empty one.
+    foreach(groups "wiznet_rx" "")
+        file(REMOVE_RECURSE "${build_dir}")
+        file(WRITE "${project_dir}/CMakeLists.txt" "
+cmake_minimum_required(VERSION 3.20)
+project(ram_code_fixture NONE)
+set(ROSETTE_RAM_CODE \"${groups}\")
+set(ROSETTE_RAM_CODE_DEFAULT os rtps_rx)
+include(${ROSETTE_DIR}/cmake/rosette_ram_code.cmake)
+message(STATUS \"probe ram_code=[\${ROSETTE_RAM_CODE}]\")
+")
+        configure(OK)
+        expect_in("probe ram_code=.${groups}.\n")
+    endforeach()
+
 elseif(CASE STREQUAL "board_found_in_project_folders")
     # The project's own boards, with and without a vendor folder; a name two
     # vendors use needs the vendor.

@@ -19,8 +19,8 @@
 #                                 (needs the board's board_config.h)
 #   rosette_chip_add_image_outputs(<target>)
 #                                 the .uf2 / .hex / .bin images, stdio over USB, and
-#                                 the OS port's ROSETTE_OS_RAM_FUNCTIONS linked into
-#                                 RAM (linker_ram_placement.cmake)
+#                                 the RAM code groups ROSETTE_RAM_CODE selects
+#                                 linked into RAM (linker_ram_placement.cmake)
 #   ROSETTE_CHIP_TEST_LIBRARIES   pico_multicore, for the platform contract test's
 #                                 second core
 #   ROSETTE_CHIP_BASE_HEADERS     pico_base_headers, for a third-party configuration
@@ -77,7 +77,7 @@ set_property(GLOBAL PROPERTY ROSETTE_RP2_LINKER_SCRIPT_PATH "${PICO_LINKER_SCRIP
 include("${ROSETTE_PORT_DIR}/linker_ram_placement.cmake")
 
 function(rosette_chip_add_image_outputs target)
-  _rosette_rp2_place_os_functions_in_ram(${target})
+  _rosette_rp2_place_ram_code(${target})
   pico_enable_stdio_usb(${target} 1)
   pico_enable_stdio_uart(${target} 0)
   pico_add_extra_outputs(${target})
