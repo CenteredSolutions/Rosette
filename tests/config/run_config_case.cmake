@@ -88,6 +88,12 @@ elseif(CASE STREQUAL "unknown_name_fails")
     configure(FAIL)
     expect_in("sets ROSETTE_RTPS_MAX_PERES, which is not a Rosette setting")
 
+elseif(CASE STREQUAL "matched_endpoints_above_a_byte_fails")
+    # An endpoint counts its matches in an octet.
+    write_settings("${settings}" "set(ROSETTE_BOARD posix)" "set(ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS 256)")
+    configure(FAIL)
+    expect_in("ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS .256. must be 1 to 255")
+
 elseif(CASE STREQUAL "removed_line_reverts")
     write_settings("${settings}" "set(ROSETTE_BOARD posix)" "set(ROSETTE_RTPS_MAX_PEERS 5)")
     configure(OK)

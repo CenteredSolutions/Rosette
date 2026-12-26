@@ -132,6 +132,10 @@ else()
   set(_rtps_local_endpoints ${ROSETTE_RTPS_MAX_READERS})
 endif()
 
+if(ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS GREATER 255)
+  message(FATAL_ERROR "ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS (${ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS}) must be 1 to 255")
+endif()
+
 if(_rtps_local_endpoints GREATER 253)
   message(FATAL_ERROR "${_rtps_local_endpoints} local endpoints exceed the SEDP history limit of 253")
 endif()

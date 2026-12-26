@@ -16,6 +16,7 @@ foreach(test_case
         limit_on_first_configure
         board_choice_overridden
         unknown_name_fails
+        matched_endpoints_above_a_byte_fails
         removed_line_reverts
         command_line_sets_other_settings
         no_settings_file
