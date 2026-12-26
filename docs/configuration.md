@@ -298,4 +298,5 @@ Read when `ROSETTE_ENABLE_MICRO_ROS` is `ON`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
+| `ADDRESSES_NETWORK` | `kDhcpThenStatic`, `kDhcpThenLinkLocal`, `kStaticOnly`, `kIpv4AndIpv6` | `kDhcpThenStatic` | The `NetworkConfig` in `examples/net/addresses/networks.hpp` that `net_addresses` runs |
 | `UDP_ECHO_NTP_SERVER` | IPv4 address, or empty | empty: only the DHCP-offered server | NTP server `udp_echo` asks first |
