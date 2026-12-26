@@ -17,6 +17,12 @@ set(PICO_BOARD "wiznet_w6300_evb_pico2" CACHE STRING "" FORCE)
 set(PICO_BOARD_HEADER_DIRS "${CMAKE_CURRENT_LIST_DIR}" CACHE STRING "Directories holding <PICO_BOARD>.h" FORCE)
 set(ROSETTE_PROCESSOR  "RP2350"   PARENT_SCOPE)
 
+# The RTPS and WIZnet receive path runs from RAM (cmake/rosette_ram_code.cmake):
+# about 17 KB of the RP2350's 520 KB for service calls 13 to 23 percent faster
+# (docs/mcu_memory_model.md, "Code in RAM"). So does a FreeRTOS build's kernel
+# interrupt path; a bare-metal build has no `os` group and skips the name.
+set(ROSETTE_RAM_CODE_DEFAULT "os;rtps_rx;wiznet_rx" PARENT_SCOPE)
+
 # W6300 QSPI wiring. The EVB routes the chip onto pins that are NOT a
 # hardware-SPI-capable set, so the bus is bit-banged single-lane for now
 # (ROSETTE_WIZNET_BUS_QSPI in board_config.h). 4-bit QSPI over PIO is phase 2.
