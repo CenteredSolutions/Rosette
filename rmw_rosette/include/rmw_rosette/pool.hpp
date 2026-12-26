@@ -108,7 +108,7 @@ public:
     static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
-    T& slot(std::size_t i) noexcept { return *reinterpret_cast<T*>(storage_[i]); }
+    T& slot(std::size_t i) noexcept { return *static_cast<T*>(static_cast<void*>(storage_[i])); }
 
     alignas(T) unsigned char storage_[N][sizeof(T)];
     bool built_[N] = {};  ///< Slots that hold a T.
