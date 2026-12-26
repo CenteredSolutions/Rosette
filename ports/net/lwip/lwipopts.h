@@ -65,7 +65,8 @@ extern
 #define LWIP_DHCP_AUTOIP_COOP_TRIES rosette_lwip_autoip_after_tries
 
 // ── Memory ───────────────────────────────────────────────────────────────────
-#define MEM_ALIGNMENT 4
+/// lwIP's pools hold structures with pointers, which a 64-bit host aligns to 8 octets.
+#define MEM_ALIGNMENT __SIZEOF_POINTER__
 #ifndef MEM_SIZE
 #  define MEM_SIZE 8192
 #endif
