@@ -43,9 +43,9 @@ participants in the same domain, some leaving and rejoining.
 
 | Core 0 is doing | Latest start of a 5 ms cycle | Cycles skipped |
 | --- | --- | --- |
-| publishing only | 9 µs | 0 |
+| publishing only | 11 µs | 0 |
 | publishing only, busy network | 12 µs | 0 |
-| about 400 service calls and target updates a second, busy network | 14 µs | 0 |
+| about 500 service calls and target updates a second, busy network | 17 µs | 0 |
 | writing flash about 4 times a second (`axis/save`) | 42 ms | about 5 per 100 |
 
 ## Planned
