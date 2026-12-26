@@ -2,7 +2,7 @@
 
 Every example builds from the repository root: configure once per board, then
 build the example's target. Board firmware lands at
-`<build>/examples/<name>/<name>.uf2`; flash it with
+beside its name under `<build>/examples/`; flash it with
 `tools/pico_uf2_flash.py <uf2> --monitor 60`.
 [GETTING_STARTED.md](../GETTING_STARTED.md) walks through the setup.
 
@@ -15,6 +15,29 @@ build the example's target. Board firmware lands at
 | [`rtps_chatter`](rtps_chatter/main.cpp) | The same topics on the RTPS core directly, with no `rcl`: participant, writer, reader, and hand-written CDR. The smallest ROS-visible image. | any board with a network | W5100S-EVB-Pico2, MIMXRT1020-EVK |
 | [`storage_demo`](storage_demo/main.cpp) | The LittleFS volume, a `DeviceConfig` record, and the `FileStore` blob API. | host (`ROSETTE_BOARD=posix`) | host |
 | [`led_files`](led_files/main.cpp) | Stock `rclc` services on either ROS 2 backend: an LED and a `FileStore`, over its own `rosette_msgs` package. On the agent backend, `AgentSessionGate` locates, pings, and follows the `micro_ros_agent`. | a WIZnet board; `ROSETTE_ENABLE_MICRO_ROS=ON` and an agent, or the C client stack for `rmw_rosette` | W5100S-EVB-Pico2, W6100-EVB-Pico |
+
+### Network
+
+How a firmware gets its addresses and serves UDP of its own. Each is one loop
+that never blocks: it sleeps in one place, and what takes time is a state in a
+state machine.
+
+| Example | What it shows | UDP port |
+| --- | --- | --- |
+| [`net/addresses`](net/addresses/networks.hpp) | Four `NetworkConfig`s to copy: DHCP with a static fallback, DHCP with a link-local one, static, and IPv4 with IPv6. Prints every address change and where the address came from. | – |
+| [`net/udp_poll`](net/udp_poll/main.cpp) | One socket, polled from a loop that also has work due every 10 ms. | 7001 |
+| [`net/udp_poll_many`](net/udp_poll_many/main.cpp) | A list of sockets under one wait: two services over IPv4 and IPv6, served fairly. | 7002, 7003 |
+| [`net/udp_service`](net/udp_service/measure_service.hpp) | A service whose answer takes 200 ms to prepare, written as a state machine with a `poll()`. | 7004 |
+| [`ros/rclc_udp_service`](ros/rclc_udp_service/main.cpp) | That same service beside an `rclc` node. Only on chips with more than four sockets ([why](../docs/network_configuration.md#a-udp-service-of-your-own)). | 7004 |
+
+Measured on a W5100S-EVB-Pico2 from a host on the same switch:
+
+| Example | Result |
+| --- | --- |
+| `net_udp_poll` | 5500 requests answered a second, and the 10 ms work never more than 1 ms late |
+| `net_udp_poll_many` | the counter port answers in at most 0.65 ms while the echo port is busy |
+| `net_udp_service` | a measurement in 200 ms; `busy` to a second client in 0.5 ms |
+| `rclc_udp_service` | `busy` in 5.6 ms, at most 6.6 ms: one 5 ms executor spin (socket check removed for this run) |
 
 The agent backend and `led_files` are described in
 [docs/micro_ros_agent_client.md](../docs/micro_ros_agent_client.md). Network

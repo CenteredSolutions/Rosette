@@ -12,10 +12,12 @@
  * IPv4 lists it runs:
  *
  *   {dhcp}                    DHCP alone, retried for ever
- *   {dhcp, ipv4_link_local}   link-local after kDiscoversBeforeLinkLocal
+ *   {dhcp, ipv4_link_local}   link-local after kDiscoversBeforeFallback
  *                             unanswered DISCOVERs (about 6 s); DHCP goes on
  *                             at most a minute apart, and a lease replaces
  *                             the link-local address (RFC 3927 §1.9)
+ *   {dhcp, static_ipv4}       the fixed address, with the same timing: DHCP goes
+ *                             on, and a lease replaces the fixed address
  *   {ipv4_link_local}         link-local alone
  *   {static_ipv4}             the fixed address
  *
@@ -48,9 +50,9 @@ namespace {
 
 namespace pf = rosette::platform;
 
-/// Unanswered DISCOVERs before link-local starts: lwIP waits 2 s after the first and 4 s after the
-/// next.
-constexpr unsigned short kDiscoversBeforeLinkLocal = 2u;
+/// Unanswered DISCOVERs before the method after DHCP starts: lwIP waits 2 s after the first and
+/// 4 s after the next.
+constexpr unsigned short kDiscoversBeforeFallback = 2u;
 /// How often the driver is asked for its link; an MDIO read takes tens of microseconds.
 constexpr uint32_t kLinkPollMs = 250u;
 /// Interval between progress lines while bring-up waits.
@@ -76,7 +78,8 @@ ip4_addr_t to_ip4(const std::array<uint8_t, 4>& bytes) noexcept {
 ConfigError check_stack_order(const NetworkConfig& config) noexcept {
     const Method first = config.v4[0];
     const Method second = config.v4[1];
-    const bool fallback = first == Method::dhcp && second == Method::ipv4_link_local;
+    const bool fallback = first == Method::dhcp
+                          && (second == Method::ipv4_link_local || second == Method::static_ipv4);
     const bool v4_ok = (second == Method::none || fallback) && config.v4[2] == Method::none;
     return v4_ok ? ConfigError::none : ConfigError::unsupported_order;
 }
@@ -102,6 +105,7 @@ public:
         }
 
         (void)service();
+        fall_back_to_static();
         if (now_ms - link_polled_ms_ >= kLinkPollMs) {
             link_polled_ms_ = now_ms;
             follow_link();
@@ -124,6 +128,8 @@ public:
     }
 
 private:
+    void fall_back_to_static() noexcept;
+    void hold_static_address() noexcept;
     void follow_link() noexcept;
     void refresh_snapshot() noexcept;
     void refresh_ipv4() noexcept;
@@ -157,7 +163,7 @@ void BoardNetwork::start(const char* hostname) noexcept {
     switch (config_.v4[0]) {
         case Method::dhcp:
             if (config_.v4[1] == Method::ipv4_link_local) {
-                rosette_lwip_autoip_after_tries = kDiscoversBeforeLinkLocal;
+                rosette_lwip_autoip_after_tries = kDiscoversBeforeFallback;
             }
 
             (void)dhcp_start(netif_);
@@ -165,19 +171,48 @@ void BoardNetwork::start(const char* hostname) noexcept {
         case Method::ipv4_link_local:
             (void)autoip_start(netif_);
             break;
-        default: {
-            const StaticIpv4& fixed = config_.static_v4;
-            const ip4_addr_t address = to_ip4(fixed.address);
-            const ip4_addr_t mask = to_ip4(Ipv4PrefixToMask(fixed.prefix_len));
-            const ip4_addr_t gateway = to_ip4(fixed.gateway);
-            netif_set_addr(netif_, &address, &mask, &gateway);
+        default:
+            hold_static_address();
             break;
-        }
     }
 
     const u8_t* mac = netif_->hwaddr;
     std::printf("[net] lwIP on %02x:%02x:%02x:%02x:%02x:%02x\n", mac[0], mac[1], mac[2], mac[3],
                 mac[4], mac[5]);
+}
+
+/// @brief Puts the config's fixed address on the interface.
+void BoardNetwork::hold_static_address() noexcept {
+    const StaticIpv4& fixed = config_.static_v4;
+    const ip4_addr_t address = to_ip4(fixed.address);
+    const ip4_addr_t mask = to_ip4(Ipv4PrefixToMask(fixed.prefix_len));
+    const ip4_addr_t gateway = to_ip4(fixed.gateway);
+    netif_set_addr(netif_, &address, &mask, &gateway);
+}
+
+/**
+ * @brief For `{dhcp, static_ipv4}`: holds the fixed address while no DHCP server answers.
+ *
+ * lwIP counts its unanswered DISCOVERs and starts over when the link returns
+ * or a lease ends. It sends them from 0.0.0.0 whatever address the interface
+ * holds, so DHCP goes on beside the fixed address, and a lease overwrites it.
+ *
+ * Verification:
+ * - Correct means: the fixed address is held about 6 s after the link comes
+ *   up with no DHCP server, and a server that appears later replaces it with
+ *   its lease (RFC 2131 §4.4.1).
+ * - Covered by: tests/lwip_tap/run_net_examples_tap.py.
+ */
+void BoardNetwork::fall_back_to_static() noexcept {
+    if (config_.v4[0] != Method::dhcp || config_.v4[1] != Method::static_ipv4) {
+        return;
+    }
+
+    const dhcp* const client = netif_dhcp_data(netif_);
+    if (client != nullptr && client->tries > kDiscoversBeforeFallback
+        && dhcp_supplied_address(netif_) == 0u) {
+        hold_static_address();
+    }
 }
 
 /// @brief Tells lwIP when the driver's link changed; it renews DHCP and repeats DAD on link-up.
@@ -225,7 +260,12 @@ void BoardNetwork::refresh_ipv4() noexcept {
     std::memcpy(address.data(), &held.addr, 4u);
     (void)snapshot_.v4.addresses.add(AddressFamily::ipv4, address,
                                      Ipv4MaskToPrefix(octets(*netif_ip4_netmask(netif_))));
-    snapshot_.v4.source = config_.v4[0] == Method::static_ipv4    ? AddressSource::manual
+    // A lease still being confirmed after a link loss is DHCP's, though
+    // dhcp_supplied_address() does not yet say so.
+    const bool fixed = lists_method(config_.v4, Method::static_ipv4)
+                       && octets(held) == config_.static_v4.address
+                       && dhcp_supplied_address(netif_) == 0u;
+    snapshot_.v4.source = fixed                                   ? AddressSource::manual
                           : autoip_supplied_address(netif_) != 0u ? AddressSource::zeroconf
                                                                   : AddressSource::dhcp;
 }

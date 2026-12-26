@@ -37,8 +37,13 @@ unicast to the server that granted it, keeping the address throughout; reacts
 to an address conflict the chip detects (DHCPDECLINE and a fresh DISCOVER, or
 a new link-local candidate); refreshes the IPv6 prefix before its lifetime
 runs out; and, when the cable is pulled and replaced, releases the addresses
-and acquires them again from the start. Call it every loop iteration; it
-never blocks.
+and acquires them again from the start. Call it every loop iteration.
+
+It returns at once, with one exception. When the config or the DHCP server
+names an NTP server, a due SNTP exchange waits for its reply: a millisecond or
+so from a server on the LAN, and up to `time.reply_timeout_ms` (200 ms) from
+one that does not answer. A loop that cannot spare that sets
+`time.enabled = false`, or a shorter timeout.
 
 **Link-local IPv4 upgrades to DHCP.** A board that booted with no DHCP server
 keeps its 169.254/16 address and retries DHCP in the background every minute
@@ -94,6 +99,50 @@ time, for example from settings stored in flash.
 
 The designated initializers above are C++20; GCC and Clang accept them in
 the C++17 this tree builds with.
+
+**DHCP, then a static address.** A product that must be reachable at a known
+address when its network has no DHCP server lists both. A server that appears
+later still takes over:
+
+```cpp
+constexpr net::NetworkConfig kNetwork{
+    .v4 = {net::Method::dhcp, net::Method::static_ipv4},
+    .static_v4 = {.address = {192, 168, 1, 50}, .prefix_len = 24, .gateway = {192, 168, 1, 1}},
+};
+```
+
+A WIZnet board takes the static address after 15 s without an answer, an lwIP
+board after about 6 s. [`examples/net/addresses`](../examples/net/addresses/networks.hpp)
+has this config and three others, ready to copy, and prints which one the
+board's address came from.
+
+## A UDP service of your own
+
+`board_socket_provider().open()` gives the application a UDP socket. The
+examples in [`examples/net`](../examples/README.md#network) show the loop around
+it, which has two rules:
+
+- **Nothing waits inside a service.** `set_receive_timeout(0)` makes
+  `recv_from()` return at once, and anything that takes time is a state the
+  service is in between two `poll()` calls.
+- **One place sleeps**: `wait_readable()`, on every socket at once, until a
+  datagram arrives or the next piece of work is due.
+
+Beside ROS, count the sockets. The participant holds three. DHCP, SNTP, and
+IPv6 router discovery each open one for the length of an exchange, and need it
+to be free then:
+
+| Network | Sockets | Free for the application beside ROS |
+| --- | --- | --- |
+| W5100S | 4 | none: DHCP cannot renew the lease without the fourth |
+| W5500 | 8 | 3 |
+| W6100, W6300 | 8 | 2, or 3 without IPv6 |
+| lwIP | 4, or as many as `ROSETTE_NET_RX_RINGS_KIB` lists | the list's length minus 4 (lwIP's DHCP needs none) |
+
+[`examples/ros/rclc_udp_service`](../examples/ros/rclc_udp_service/main.cpp)
+runs a UDP service and an `rclc` node on one loop. The executor sleeps for ROS
+work and does not watch the application's sockets, so its spin timeout is the
+longest a datagram waits.
 
 ## What ROS 2 traffic needs
 

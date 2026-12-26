@@ -144,7 +144,11 @@ BringUpResult bring_up_board_network(
 /**
  * @brief Services DHCP renewal, IPv6 autoconfiguration, address conflicts, and carrier.
  *
- * Call from the main loop between protocol passes; it never blocks. While a
+ * Call from the main loop between protocol passes. It returns at once, with
+ * one exception: a due SNTP exchange waits for its reply, up to
+ * `NetworkConfig::time.reply_timeout_ms` (200 ms), whenever the config or
+ * DHCP names an NTP server. A loop that cannot spare that sets
+ * `time.enabled = false`, or a shorter timeout. While a
  * later IPv4 method holds the address (link-local after DHCP gave up), it
  * retries the earlier ones every `upgrade_probe_ms` and moves to the first
  * that binds. After a bring-up that timed out it also finishes bringing the

@@ -4,9 +4,10 @@
 # Run firmware images on the lwIP port with no board: the linux-tap board is a
 # Linux process whose network is lwIP on a TAP device. udp_echo is checked
 # against the kernel's IP stack (addresses, DHCP, IPv6, bursts, link loss), and
-# rtps_chatter against stock Fast DDS and Cyclone DDS (multicast, discovery, and
-# reliable exchange). Both images are built with AddressSanitizer and
-# UndefinedBehaviorSanitizer, so a finding in lwIP or its port fails the job.
+# so are the examples/net images; rtps_chatter runs against stock Fast DDS and
+# Cyclone DDS (multicast, discovery, and reliable exchange). Every image is built
+# with AddressSanitizer and UndefinedBehaviorSanitizer, so a finding in lwIP or
+# its port fails the job.
 name: lwip-tap
 
 on:
@@ -46,10 +47,14 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build/tap -DROSETTE_BOARD=linux-tap -DROSETTE_ENABLE_MICRO_ROS=OFF -DROSETTE_SANITIZE=ON
-          cmake --build build/tap -j "$(nproc)" --target udp_echo rtps_chatter
+          cmake --build build/tap -j "$(nproc)" --target udp_echo rtps_chatter \
+            net_addresses net_udp_poll net_udp_poll_many net_udp_service
 
       - name: Echo against the Linux IP stack
         run: tests/lwip_tap/run_lwip_tap.py build/tap/examples/udp_echo/udp_echo
+
+      - name: The net examples against the Linux IP stack
+        run: tests/lwip_tap/run_net_examples_tap.py build/tap
 
       - name: Chatter against stock ROS 2 middleware
         run: |
