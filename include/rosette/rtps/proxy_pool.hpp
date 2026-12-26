@@ -308,8 +308,9 @@ protected:
     /**
      * @brief Creates a pool over storage owned by the derived class.
      *
-     * @param[in] proxies  `capacity` proxies, all unmatched.
-     * @param[in] links    `capacity` links.
+     * @param[in] proxies  Room for `capacity` proxies, which need not be
+     *   constructed: bind() constructs each one it hands out.
+     * @param[in] links    Room for `capacity` links, which need not be set.
      * @param[in] capacity Proxies in the pool.
      */
     TypedProxyPool(Proxy* proxies, ProxyIndex* links, uint16_t capacity) noexcept
