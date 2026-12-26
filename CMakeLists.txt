@@ -193,6 +193,7 @@ add_subdirectory(examples/led_files)
 add_subdirectory(examples/rtps_chatter)
 add_subdirectory(examples/rclc_chatter)
 add_subdirectory(examples/wiznet_udp_echo)
+add_subdirectory(examples/ros/control_loop)
 
 message(STATUS "")
 message(STATUS "Rosette build configuration")

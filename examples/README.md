@@ -15,6 +15,7 @@ build the example's target. Board firmware lands at
 | [`rtps_chatter`](rtps_chatter/main.cpp) | The same topics on the RTPS core directly, with no `rcl`: participant, writer, reader, and hand-written CDR. The smallest ROS-visible image. | a WIZnet board | W5100S-EVB-Pico2 |
 | [`storage_demo`](storage_demo/main.cpp) | The LittleFS volume, a `DeviceConfig` record, and the `FileStore` blob API. | host (`ROSETTE_BOARD=posix`) | host |
 | [`led_files`](led_files/main.cpp) | Stock `rclc` services on either ROS 2 backend: an LED and a `FileStore`, over its own `rosette_msgs` package. On the agent backend, `AgentSessionGate` locates, pings, and follows the `micro_ros_agent`. | a WIZnet board; `ROSETTE_ENABLE_MICRO_ROS=ON` and an agent, or the C client stack for `rmw_rosette` | W5100S-EVB-Pico2, W6100-EVB-Pico |
+| [`ros/control_loop`](ros/control_loop/main.cpp) | An `rclc` node on core 0 and a 5 ms control loop on core 1, with no RTOS: how the cores share a request and a state, what a flash write does to the loop, and a service that reports the loop's timing. | an RP2040 / RP2350 WIZnet board, the C client stack for the board's CPU | W5100S-EVB-Pico2 |
 
 The agent backend and `led_files` are described in
 [docs/micro_ros_agent_client.md](../docs/micro_ros_agent_client.md). Network
@@ -33,6 +34,19 @@ settings that every board example shares (addresses, domain, ports) are in
 
 "Runs" means verified on the board against stock ROS 2 (or, for the echo, a
 Linux host); "builds" means the image links and has not been run.
+
+## Control loop timing
+
+What `axis/timing` reported for `ros/control_loop` on the W5100S-EVB-Pico2
+(RP2350, 150 MHz), 15 s for each row. "Busy network" is 90 other ROS 2
+participants in the same domain, some leaving and rejoining.
+
+| Core 0 is doing | Latest start of a 5 ms cycle | Cycles skipped |
+| --- | --- | --- |
+| publishing only | 9 µs | 0 |
+| publishing only, busy network | 12 µs | 0 |
+| about 400 service calls and target updates a second, busy network | 14 µs | 0 |
+| writing flash about 4 times a second (`axis/save`) | 42 ms | about 5 per 100 |
 
 ## Planned
 

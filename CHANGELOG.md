@@ -5,6 +5,14 @@ All notable changes to Rosette are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor
 version may change the public API.
 
+## [Unreleased]
+
+### Added
+
+- `examples/ros/control_loop`: an `rclc` node on one core and a 5 ms control loop on
+  the other, on an RP2040 / RP2350 with no RTOS. The `axis/timing` service reports how
+  well the loop kept its period.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
