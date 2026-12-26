@@ -17,6 +17,9 @@ version may change the public API.
   in `docs/configuration.md` size the RTPS participant for the endpoints a firmware
   creates. The defaults allow four of each, as in 0.2.0, and hold 1 KiB of topic and
   type names, where 0.2.0 held 2 KiB; `ROSETTE_RTPS_LOCAL_NAME_BYTES` raises that.
+- `examples/ros/control_loop`: an `rclc` node on one core and a 5 ms control loop on
+  the other, on an RP2040 / RP2350 with no RTOS. The `axis/timing` service reports how
+  well the loop kept its period.
 
 ### Changed
 
