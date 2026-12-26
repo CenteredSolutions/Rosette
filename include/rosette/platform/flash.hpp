@@ -24,6 +24,11 @@
  * multi-page write). Callers on a live micro-ROS session must budget for that
  * stall or defer the write to a point in the loop where a missed Agent ping is
  * acceptable.
+ *
+ * An RP2040 / RP2350 image that runs its own code on core 1 without an RTOS must
+ * call the Pico SDK's flash_safe_execute_core_init() there first, so that a write
+ * can pause that core; it crashes otherwise. A write then stalls both cores.
+ * Full program: examples/ros/control_loop/axis_loop.cpp
  */
 
 #pragma once
