@@ -15,6 +15,12 @@ set(ROSETTE_BOARD_COMMON "rp2_wiznet" PARENT_SCOPE)
 set(PICO_BOARD "wiznet_w5100s_evb_pico2" CACHE STRING "" FORCE)
 set(ROSETTE_PROCESSOR  "RP2350"   PARENT_SCOPE)
 
+# The RTPS and WIZnet receive path runs from RAM (cmake/rosette_ram_code.cmake):
+# about 17 KB of the RP2350's 520 KB for service calls 13 to 23 percent faster
+# (docs/mcu_memory_model.md, "Code in RAM"). So does a FreeRTOS build's kernel
+# interrupt path; a bare-metal build has no `os` group and skips the name.
+set(ROSETTE_RAM_CODE_DEFAULT "os;rtps_rx;wiznet_rx" PARENT_SCOPE)
+
 # W5100S wiring (identical to the RP2040 EVB).
 set(ROSETTE_SPI_SCK    18         PARENT_SCOPE)
 set(ROSETTE_SPI_TX     19         PARENT_SCOPE)
