@@ -78,8 +78,9 @@ ip4_addr_t to_ip4(const std::array<uint8_t, 4>& bytes) noexcept {
 ConfigError check_stack_order(const NetworkConfig& config) noexcept {
     const Method first = config.v4[0];
     const Method second = config.v4[1];
-    const bool fallback = first == Method::dhcp
-                          && (second == Method::ipv4_link_local || second == Method::static_ipv4);
+    const bool fallback =
+        first == Method::dhcp
+        && (second == Method::ipv4_link_local || second == Method::static_ipv4);
     const bool v4_ok = (second == Method::none || fallback) && config.v4[2] == Method::none;
     return v4_ok ? ConfigError::none : ConfigError::unsupported_order;
 }

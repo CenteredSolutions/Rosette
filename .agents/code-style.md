@@ -47,6 +47,15 @@ if (reader.is_reliable()
 }
 ```
 
+A long assignment may put the whole expression on the lines after the `=`, one indent in. clang-format joins the first
+operand to the `=` instead; the style check accepts either:
+
+```cpp
+const bool fallback =
+    first == Method::dhcp
+    && (second == Method::ipv4_link_local || second == Method::static_ipv4);
+```
+
 ## Function length
 
 At most 100 lines, signature to closing brace. Below that, extract a piece only when it is a named concept (a spec
