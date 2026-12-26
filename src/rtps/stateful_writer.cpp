@@ -31,8 +31,8 @@ constexpr uint16_t kEncapsulationSize = 4u;
 
 StatefulWriter::StatefulWriter(const Guid& guid, ReliabilityKind reliability,
                                DurabilityKind durability, ITransport& transport,
-                               HistoryCache& history, ReaderProxyPool& pool, uint8_t min_readers,
-                               uint8_t max_readers, uint32_t nack_delay_ms,
+                               HistoryCache& history, ReaderProxyPool& pool, MatchCount min_readers,
+                               MatchCount max_readers, uint32_t nack_delay_ms,
                                uint32_t hb_period_ms) noexcept
     : guid_(guid),
       reliability_(reliability),

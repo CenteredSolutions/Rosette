@@ -83,20 +83,16 @@ const DiscoveredParticipant* SpdpReader::activate(PeerEntry& peer) noexcept {
         return nullptr;
     }
 
-    const bool announcing =
-        announcement_ != nullptr && announcement_->guidPrefix == peer.guidPrefix;
-    for (uint8_t i = 0; i < RTPS_MAX_PEERS; ++i) {
-        if (slot_used_[i]) {
-            continue;
-        }
-
-        slots_[i] = announcing ? *announcement_ : peer.rebuild();
-        slot_used_[i] = true;
-        peer.activeSlot = i;
-        return &slots_[i];
+    ActivePeer* slot = slots_.add();
+    if (slot == nullptr) {
+        return nullptr;
     }
 
-    return nullptr;
+    const bool announcing =
+        announcement_ != nullptr && announcement_->guidPrefix == peer.guidPrefix;
+    static_cast<DiscoveredParticipant&>(*slot) = announcing ? *announcement_ : peer.rebuild();
+    peer.activeSlot = slots_.index_of(*slot);
+    return slot;
 }
 
 void SpdpReader::deactivate(PeerEntry& peer) noexcept {
@@ -104,8 +100,7 @@ void SpdpReader::deactivate(PeerEntry& peer) noexcept {
         return;
     }
 
-    slot_used_[peer.activeSlot] = false;
-    slots_[peer.activeSlot] = DiscoveredParticipant{};
+    slots_.remove(slots_[peer.activeSlot]);
     peer.activeSlot = PeerEntry::kNoActiveSlot;
 }
 

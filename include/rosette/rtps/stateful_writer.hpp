@@ -147,15 +147,6 @@ struct FragmentRepairSet {
     }
 };
 
-// ============================================================
-// Configuration defaults
-// ============================================================
-
-/// Most readers one user writer matches at once (its cap in the pool).
-#ifndef RTPS_MAX_MATCHED_READERS
-#  define RTPS_MAX_MATCHED_READERS 8
-#endif
-
 /// Most datagrams one writer sends per tick() replaying its TRANSIENT_LOCAL
 /// history to newly matched readers (StatefulWriter::drain_replays()). Bounds
 /// how long one pump pass spends on a replay; the rest waits for the next pass.
@@ -960,7 +951,7 @@ public:
     bool replay_pending() const noexcept { return replayPending_; }
 
     /// @brief Number of matched readers (§8.4.7.1 matched_readers).
-    uint8_t matched_reader_count() const noexcept { return readers_.count; }
+    MatchCount matched_reader_count() const noexcept { return readers_.count; }
 
     /**
      * @brief Calls `visit(const Guid&)` with the GUID of each matched reader, in match order.
@@ -991,10 +982,10 @@ public:
     SequenceNumber next_sequence_number() const noexcept { return nextSN_; }
 
     /// @brief Readers this writer is always granted proxies for (its floor).
-    uint8_t min_matched_readers() const noexcept { return readers_.floor; }
+    MatchCount min_matched_readers() const noexcept { return readers_.floor; }
 
     /// @brief Most readers this writer matches at once (its cap).
-    uint8_t max_matched_readers() const noexcept { return readers_.cap; }
+    MatchCount max_matched_readers() const noexcept { return readers_.cap; }
 
     /// @brief Whether matched_reader_add() of a new reader would now get a
     /// proxy: below the cap, and below the floor or with an unpromised one free.
@@ -1023,7 +1014,7 @@ protected:
      */
     StatefulWriter(const Guid& guid, ReliabilityKind reliability, DurabilityKind durability,
                    ITransport& transport, HistoryCache& history, ReaderProxyPool& pool,
-                   uint8_t min_readers, uint8_t max_readers, uint32_t nack_delay_ms,
+                   MatchCount min_readers, MatchCount max_readers, uint32_t nack_delay_ms,
                    uint32_t hb_period_ms) noexcept;
 
 private:
@@ -1598,7 +1589,7 @@ private:
 namespace detail {
 /// @brief The storage of a StatefulWriterStorage, as a base class so it is
 /// constructed before the StatefulWriter base that points into it.
-template<uint8_t Depth, uint8_t MaxReaders>
+template <uint8_t Depth, MatchCount MaxReaders>
 struct StatefulWriterSlots {
     HistoryCacheStorage<Depth> history;
     ProxyPoolStorage<ReaderProxy, MaxReaders> proxies;
@@ -1620,7 +1611,7 @@ struct StatefulWriterSlots {
  * @tparam Depth      KEEP_LAST depth (§8.3.3), at least 1.
  * @tparam MaxReaders Most readers matched at once, at least 1.
  */
-template<uint8_t Depth = 1, uint8_t MaxReaders = RTPS_MAX_MATCHED_READERS>
+template <uint8_t Depth = 1, MatchCount MaxReaders = RTPS_MAX_MATCHED_READERS>
 class StatefulWriterStorage : private detail::StatefulWriterSlots<Depth, MaxReaders>,
                               public StatefulWriter {
     static_assert(Depth >= 1, "Depth must be >= 1");
@@ -1700,7 +1691,7 @@ public:
      */
     SharedPoolStatefulWriter(const Guid& guid, ReliabilityKind reliability,
                              DurabilityKind durability, ITransport& transport,
-                             ReaderProxyPool& pool, uint8_t min_readers, uint8_t max_readers,
+                             ReaderProxyPool& pool, MatchCount min_readers, MatchCount max_readers,
                              uint32_t nack_delay_ms = RTPS_NACK_RESPONSE_DELAY_MS,
                              uint32_t hb_period_ms = RTPS_HEARTBEAT_PERIOD_MS) noexcept
         : StatefulWriter(guid, reliability, durability, transport, this->history, pool, min_readers,

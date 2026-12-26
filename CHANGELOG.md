@@ -26,6 +26,19 @@ version may change the public API.
   (formerly `rp2_wiznet`), and names the folder `boards/wiznet/`. There is no
   `boards/common/`: the RP2 `FreeRTOSConfig.h` is in `ports/chip/rp2/freertos/`.
 - A build that names no `CMAKE_BUILD_TYPE` is a Release build.
+- POSIX host builds track a larger graph by default: 320 remote participants and
+  matches per endpoint (from 128), 3072 remote endpoints (from 512), and 2048
+  matched readers and writers (from 1024). A process takes memory only for the
+  participants and endpoints it discovers. Firmware limits are unchanged.
+- `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS`, `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS`, and
+  `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` may exceed 254. Participants and locator
+  lists together may number 65,534.
+
+### Fixed
+
+- A remote endpoint that announces new locators while the origin and locator-list
+  tables are full reuses the entries it leaves. One in no match used to keep its
+  old locators, and a match made later was sent there.
 
 ## [0.2.0] - 2026-12-24
 

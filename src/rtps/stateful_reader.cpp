@@ -51,11 +51,11 @@ ChangeKind change_kind_of(const ParsedData& msg) noexcept
 }  // namespace
 
 StatefulReader::StatefulReader(const Guid& guid, ReliabilityKind reliability, ITransport& transport,
-                               WriterProxyPool& pool, uint8_t min_writers, uint8_t max_writers,
-                               FragmentAssemblyPool& assembly_pool, uint16_t assembly_limit,
-                               HeldChangePool& held_pool, uint8_t held_limit,
-                               OnChangeAvailable on_change_avail, void* user_data,
-                               uint32_t hb_response_ms) noexcept
+                               WriterProxyPool& pool, MatchCount min_writers,
+                               MatchCount max_writers, FragmentAssemblyPool& assembly_pool,
+                               uint16_t assembly_limit, HeldChangePool& held_pool,
+                               uint8_t held_limit, OnChangeAvailable on_change_avail,
+                               void* user_data, uint32_t hb_response_ms) noexcept
     : guid_(guid),
       reliability_(reliability),
       transport_(transport),

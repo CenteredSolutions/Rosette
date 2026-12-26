@@ -11,6 +11,7 @@ DDSI-RTPS 2.5 specification allows a peer, not against one vendor's:
 | `MCRosettePeerTiers.tla` | The model-checking harness (endpoint symmetry). |
 | `RosettePeerOutbound.tla` | The outbound half for one peer: whether a parked peer owed a new `ros_discovery_info` sample receives it, across lossy reactivation. |
 | `RosettePeerTable.tla` | The table as a whole: several peers competing for fewer active slots, with each peer's SEDP exchange abstracted to one step. |
+| `RosetteMatchWaiters.tla` | The proxy pool the local endpoints share: floors, caps, and the matches that wait for a proxy (`docs/design/shared_proxy_pools.md`). |
 
 Where Rosette has a choice to make, the module carries it as a constant, with
 the code's choice and its alternatives side by side, so a check shows what
@@ -31,6 +32,11 @@ tests/formal/run_table.sh EveryPeerServed 4 2 4 '{1,2}' 5 deadline oldest owed
 ```sh
 tests/formal/run_outbound.sh <settle_rule> <acknack_retry> <property> [versions] [announcements]
 tests/formal/run_outbound.sh heard_writer TRUE EventuallyInformed
+```
+
+```sh
+tests/formal/run_waiters.sh <turned_away> <property> [remotes] [events] [max_waiting]
+tests/formal/run_waiters.sh rescan NoneStranded
 ```
 
 TLC runs in an `eclipse-temurin:21-jre` container; `tla2tools.jar` 1.7.4 is
@@ -228,6 +234,24 @@ announcements per behavior.
   peer still unheard then is stalled, parked owed, and its next activation
   matches afresh and resends, so the model's unbounded retry is the code's
   retries across activations.
+
+## Proxy pool results
+
+`RosetteMatchWaiters` with two local endpoints (floor 1, cap 3), a pool of
+four proxies, three remote endpoints, eight announcements and withdrawals per
+behavior, and one waiting match.
+
+| TurnedAway | FloorsHeld | CapsHeld | NoneStranded |
+|---|---|---|---|
+| forget | holds | holds | violated |
+| rescan (code) | **holds** | **holds** | **holds** |
+
+* **A match turned away without a record needs the rescan.** With the waiting
+  records full, a new pair is kept nowhere. When a proxy is released later and
+  no waiting pair may take it, only the walk over the pairs without a record
+  (`EndpointMatchTable::rescan_unrecorded()`) finds the pair again; without it
+  the pair stays unmatched beside a free proxy for as long as nothing is
+  announced. `NoneStranded` also holds with two waiting records and ten events.
 
 ## Phases
 

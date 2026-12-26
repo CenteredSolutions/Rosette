@@ -150,7 +150,11 @@ Read on boards whose `ROSETTE_BOARD_COMMON` is `wiznet`.
 
 ## rmw_rosette limits
 
-Every table and pool `rmw_rosette` uses is sized from these.
+Every table and pool `rmw_rosette` uses is sized from these. A limit reserves
+address space, not work: a scan costs the entries in use. On a microcontroller a
+table's whole capacity is static RAM. On Linux a table takes memory only as
+entries are added, so a POSIX host build defaults to limits for a robot's whole
+graph, listed at the top of `rmw_rosette/cmake/rmw_rosette_capacity.cmake`.
 
 | Setting | Values | Default | What it sets |
 | --- | --- | --- | --- |
@@ -164,13 +168,13 @@ Every table and pool `rmw_rosette` uses is sized from these.
 | `RMW_ROSETTE_BUILTIN_PUBLISHERS_PER_NODE` | 0 to 2 | 0 | Publishers each node creates itself (`/rosout`, `/parameter_events`) |
 | `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS` | integer ≥ 1 | 8 | Remote participants exchanging endpoint discovery at once |
 | `RMW_ROSETTE_MAX_KNOWN_PARTICIPANTS` | integer ≥ `RMW_ROSETTE_MAX_REMOTE_PARTICIPANTS` | 96 | Remote participants known at once, active or parked; size it for the whole network |
-| `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS` | 1 to 255 | 8 | Remote readers per local writer and remote writers per local reader |
+| `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS` | 1 to 65534 | 8 | Remote readers per local writer and remote writers per local reader |
 | `RMW_ROSETTE_MIN_MATCHED_ENDPOINTS` | integer ≥ 1 | 1 | Remote matches every local endpoint is always granted |
 | `RMW_ROSETTE_MATCHED_READERS` | integer ≥ 1, or empty | | Remote readers matched across all local writers (the ReaderProxy pool); empty: every writer at its cap |
 | `RMW_ROSETTE_MATCHED_WRITERS` | integer ≥ 1, or empty | | Remote writers matched across all local readers (the WriterProxy pool); empty: every reader at its cap |
 | `RMW_ROSETTE_MATCH_WAITERS` | integer ≥ 0 | `RMW_ROSETTE_MAX_MATCHED_ENDPOINTS` | Matches waiting at once for a proxy their pool or cap refused |
 | `RMW_ROSETTE_MAX_REMOTE_ENDPOINTS` | integer ≥ 1 | 64 | Remote writers, and separately remote readers, known from SEDP; when full, one that matches a local endpoint displaces one that does not |
-| `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` | integer ≥ 0, or empty | | Remote participants whose endpoints announce a unicast locator of their own; empty: one per remote participant |
+| `RMW_ROSETTE_REMOTE_LOCATOR_LISTS` | integer ≥ 1, or empty | | Remote participants whose endpoints announce a unicast locator of their own; empty: one per remote participant |
 | `RMW_ROSETTE_MAX_DATAGRAM_SIZE` | octets | `ROSETTE_RTPS_MAX_DATAGRAM_SIZE` | Largest UDP datagram sent or received; larger samples go as DATA_FRAG |
 | `RMW_ROSETTE_MAX_SAMPLE_SIZE` | octets, at most 65532 | 4096 | Largest serialized message, request, or reply; larger ones are refused on publish and dropped on receipt |
 | `RMW_ROSETTE_MAX_PENDING_CHANGES` | integer ≥ 1 | 10 | Deepest KEEP_LAST history a subscription, service, or client keeps between takes |
@@ -201,7 +205,7 @@ Firmware that uses `rosette::rtps` directly, without `rmw_rosette`, such as
 | `ROSETTE_RTPS_MAX_WRITERS` | 1 to 253 | 4 | Writers the application creates |
 | `ROSETTE_RTPS_MAX_READERS` | 1 to 253 | 4 | Readers the application creates |
 | `ROSETTE_RTPS_MAX_WRITER_DEPTH` | 1 to 255 | 8 | Deepest history a writer keeps |
-| `ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS` | 1 to 255 | 8 | Remote matches per local writer or reader |
+| `ROSETTE_RTPS_MAX_MATCHED_ENDPOINTS` | 1 to 65534 | 8 | Remote matches per local writer or reader |
 | `ROSETTE_RTPS_MATCHED_READERS` | integer ≥ 1, or empty | | ReaderProxy pool all writers share; empty: every writer at its cap |
 | `ROSETTE_RTPS_MATCHED_WRITERS` | integer ≥ 1, or empty | | WriterProxy pool all readers share; empty: every reader at its cap |
 | `ROSETTE_RTPS_MATCH_WAITERS` | integer ≥ 0 | 8 | Matches waiting at once for a proxy |

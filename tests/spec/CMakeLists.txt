@@ -147,6 +147,7 @@ add_executable(spdp_spec_tests
     src/spec_test_common.cpp
     src/spec_spdp_test_registry.cpp
     src/test_spdp_8_5_3_behavior.cpp
+    src/test_spdp_8_5_3_known_peer_table.cpp
     src/test_spdp_8_5_3_locator_ranking.cpp
     src/test_spdp_8_5_3_peer_records.cpp
     src/test_spdp_9_6_1_locators.cpp
@@ -190,6 +191,7 @@ set(SEDP_SPEC_TEST_SOURCES
     src/test_sedp_8_5_4_repairs.cpp
     src/test_sedp_8_5_5_1_matching.cpp
     src/test_sedp_8_5_5_1_local_names.cpp
+    src/test_sedp_8_5_5_1_remote_endpoint_table.cpp
     src/test_sedp_9_6_3_2_plcdr.cpp
     ../../src/rtps/sedp.cpp
     ../../src/rtps/endpoint_match_table.cpp
@@ -540,6 +542,64 @@ add_test(
     COMMAND writer_slot_class_spec_tests
 )
 
+# One case on each side of the capacity where a table's index widens from one
+# octet to two (rosette/rtps/table_index.hpp): origins, two per participant
+# here, cross it at 127 participants, and participants at 254.
+set(MANY_PARTICIPANTS_PASSED_JSON
+    ${CMAKE_CURRENT_BINARY_DIR}/many_participants_passed.json)
+foreach(_peers IN ITEMS 127 254 255 300)
+    set(_many_target many_participants_${_peers}_spec_tests)
+    add_executable(${_many_target}
+        src/test_participant_many_participants.cpp
+        src/spec_test_common.cpp
+        src/test_participant_platform_stub.cpp
+        ../../src/rtps/participant.cpp
+        ../../src/rtps/participant_peer_tiers.cpp
+        ../../src/rtps/stateful_reader.cpp
+        ../../src/rtps/fragment_assembler.cpp
+        ../../src/rtps/sn_window.cpp
+        ../../src/rtps/held_changes.cpp
+        ../../src/rtps/history_cache.cpp
+        ../../src/rtps/reader_proxy.cpp
+        ../../src/rtps/stateful_writer.cpp
+        ../../src/rtps/stateful_writer_replay.cpp
+        ../../src/rtps/proxy_pool.cpp
+        ../../src/rtps/writer_proxy.cpp
+        ../../src/rtps/spdp.cpp
+        ../../src/rtps/spdp_peer_records.cpp
+        ../../src/rtps/sedp.cpp
+        ../../src/rtps/endpoint_match_table.cpp
+        ../../src/rtps/locator_ranking.cpp
+        ../../src/rtps/message_parser.cpp
+        ../../src/rtps/buf_pool.cpp
+    )
+    target_include_directories(${_many_target} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../..
+    )
+    math(EXPR _two_each "2 * ${_peers}")
+    math(EXPR _pool "8 * ${_peers}")
+    target_compile_definitions(${_many_target} PRIVATE
+        RTPS_LOG_LEVEL=0
+        RTPS_MAX_PEERS=${_peers}
+        RTPS_MAX_REMOTE_ORIGINS=${_two_each}
+        RTPS_MAX_REMOTE_LOCATOR_LISTS=${_peers}
+        RTPS_MAX_DISCOVERED_WRITERS=${_two_each}
+        RTPS_MAX_DISCOVERED_READERS=${_two_each}
+        RTPS_READER_PROXY_POOL=${_pool}
+    )
+    add_test(
+        NAME many_participants_${_peers}_spec_conformance
+        COMMAND ${_many_target}
+    )
+endforeach()
+
+# Every short sequence of operations on the discovery tables' storage.
+add_executable(table_storage_exhaustive_tests src/table_storage_exhaustive_tests.cpp)
+target_include_directories(table_storage_exhaustive_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+add_test(NAME table_storage_exhaustive COMMAND table_storage_exhaustive_tests)
+
 # The buffer pool's debug build, which no other program compiles: the
 # RTPS_BUF_ALLOC*_DBG macros and the per-class statistics firmware sizes its
 # pool classes from.
@@ -737,13 +797,16 @@ if (Python3_Interpreter_FOUND)
         COMMAND local_name_limit_spec_tests --emit-pass-json ${LOCAL_NAME_LIMIT_PASSED_JSON}
         COMMAND writer_slot_class_spec_tests --emit-pass-json ${WRITER_SLOT_CLASS_PASSED_JSON}
         COMMAND participant_tier_spec_tests --emit-pass-json ${PARTICIPANT_TIER_PASSED_JSON}
+        COMMAND many_participants_300_spec_tests
+                --emit-pass-json ${MANY_PARTICIPANTS_PASSED_JSON}
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/spec_trace_report.py
                 --matrix ${CMAKE_CURRENT_SOURCE_DIR}/spec/ddsi_rtps_2_5/participant.matrix.json
                 --passed ${PARTICIPANT_PASSED_JSON} ${LOCAL_NAME_LIMIT_PASSED_JSON}
                          ${WRITER_SLOT_CLASS_PASSED_JSON} ${PARTICIPANT_TIER_PASSED_JSON}
+                         ${MANY_PARTICIPANTS_PASSED_JSON}
         DEPENDS participant_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests
-                participant_tier_spec_tests
+                participant_tier_spec_tests many_participants_300_spec_tests
         COMMENT "Generating RTPS statement coverage report for participant"
     )
 endif()
@@ -822,7 +885,7 @@ if (ROSETTE_SPEC_ENABLE_FUZZ)
 endif()
 
 # Every spec and fuzz target runs on the platform port.
-foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests sedp_spec_tests sedp_spec_tests_rebuild history_cache_spec_tests stateful_writer_spec_tests stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests buf_pool_debug_spec_tests)
+foreach(_t message_parser_spec_tests message_builder_spec_tests fragment_assembler_spec_tests spdp_spec_tests sedp_spec_tests sedp_spec_tests_rebuild history_cache_spec_tests stateful_writer_spec_tests stateful_reader_spec_tests participant_spec_tests participant_spec_tests_rebuild participant_tier_spec_tests local_name_limit_spec_tests writer_slot_class_spec_tests many_participants_127_spec_tests many_participants_254_spec_tests many_participants_255_spec_tests many_participants_300_spec_tests buf_pool_debug_spec_tests)
     if(TARGET ${_t})
         rosette_spec_use_platform(${_t})
     endif()
