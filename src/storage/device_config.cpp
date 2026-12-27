@@ -3,16 +3,10 @@
 
 /**
  * @file storage/device_config.cpp
- * @brief Load/store for the versioned device-configuration record.
+ * @brief Load/store for the append-only device-configuration record.
  *
- * The record on flash is `Header` immediately followed by a byte-for-byte copy
- * of `DeviceConfig`. `load()` reads the whole file, checks the magic, version,
- * and size, then verifies a CRC-32 over the payload before handing the caller a
- * populated struct. A version-1 record (the same layout without the trailing
- * `ntp_server`) is accepted, so boards keep their stored settings across the
- * version change. Any mismatch leaves the caller's struct at its defaults so
- * a corrupt or stale record can never brick startup. `store()` recomputes the
- * header and writes the record through `Volume::write_file()`, which is atomic.
+ * The header comment of storage/device_config.hpp defines the record and the
+ * rules for growing it; the static assertions below hold `DeviceConfig` to them.
  *
  * References:
  * - CRC-32 (IEEE 802.3), reflected, polynomial 0xEDB88320.
@@ -30,22 +24,17 @@ namespace {
 constexpr uint32_t kMagic = 0x52434647u;  // "RCFG"
 constexpr uint16_t kVersion = 2u;
 
-/// The version-1 payload: every field before `ntp_server`, padded as that struct was.
-struct DeviceConfigV1 {
-    NetMode net_mode;
-    uint8_t static_ip[4];
-    uint8_t static_mask[4];
-    uint8_t static_gw[4];
-    uint8_t static_dns[4];
-    char agent_host[64];
-    uint16_t agent_port;
-    uint32_t client_key;
-    uint16_t domain_id;
-    char node_namespace[32];
-};
+/// Version 1 is the same layout, ending before `ntp_server`.
+constexpr uint16_t kVersionWithoutNtp = 1u;
 
-static_assert(offsetof(DeviceConfig, ntp_server) <= sizeof(DeviceConfigV1),
-              "version 2 must only append to the version-1 layout");
+static_assert(offsetof(DeviceConfig, ntp_server) == 122u
+                  && offsetof(DeviceConfig, reserved) == 126u,
+              "stored records fix the offset of every existing field");
+static_assert(offsetof(DeviceConfig, reserved) + sizeof(DeviceConfig::reserved)
+                  == sizeof(DeviceConfig),
+              "name the last field here, and leave no padding after it");
+static_assert(sizeof(DeviceConfig) <= kMaxDeviceConfigPayload,
+              "firmware in the field refuses a longer record");
 
 /**
  * @brief On-flash record header preceding the `DeviceConfig` payload.
@@ -83,21 +72,19 @@ uint32_t crc32(const void* data, size_t len) noexcept
 
 }  // namespace
 
-bool load(Volume& volume, DeviceConfig& out) noexcept
-{
+bool load(Volume& volume, DeviceConfig& out, const char* path) noexcept {
     out = DeviceConfig{};
 
-    uint8_t buffer[sizeof(Header) + sizeof(DeviceConfig)];
-    const size_t n = volume.read_file(kDeviceConfigPath, buffer, sizeof(buffer));
+    uint8_t buffer[sizeof(Header) + kMaxDeviceConfigPayload];
+    const size_t n = volume.read_file(path, buffer, sizeof(buffer));
     if (n < sizeof(Header)) {
         return false;
     }
 
     Header header;
     memcpy(&header, buffer, sizeof(header));
-    const bool current = header.version == kVersion && header.payload_size == sizeof(DeviceConfig);
-    const bool v1 = header.version == 1u && header.payload_size == sizeof(DeviceConfigV1);
-    if (header.magic != kMagic || !(current || v1) || n != sizeof(Header) + header.payload_size) {
+    const bool known_version = header.version == kVersion || header.version == kVersionWithoutNtp;
+    if (header.magic != kMagic || !known_version || n != sizeof(Header) + header.payload_size) {
         return false;
     }
 
@@ -106,17 +93,15 @@ bool load(Volume& volume, DeviceConfig& out) noexcept
         return false;
     }
 
-    memcpy(&out, payload, header.payload_size);
-    if (v1) {
-        // The v1 tail padding overlaps the appended field; a v1 record names no NTP server.
-        memset(out.ntp_server, 0, sizeof(out.ntp_server));
-    }
-
+    // A version-1 payload ends in two padding bytes that lie where ntp_server starts.
+    const size_t known_bytes = header.version == kVersionWithoutNtp
+                                   ? offsetof(DeviceConfig, ntp_server)
+                                   : sizeof(DeviceConfig);
+    memcpy(&out, payload, header.payload_size < known_bytes ? header.payload_size : known_bytes);
     return true;
 }
 
-bool store(Volume& volume, const DeviceConfig& config) noexcept
-{
+bool store(Volume& volume, const DeviceConfig& config, const char* path) noexcept {
     uint8_t buffer[sizeof(Header) + sizeof(DeviceConfig)];
 
     Header header;
@@ -128,7 +113,7 @@ bool store(Volume& volume, const DeviceConfig& config) noexcept
     memcpy(buffer, &header, sizeof(header));
     memcpy(buffer + sizeof(Header), &config, sizeof(DeviceConfig));
 
-    return volume.write_file(kDeviceConfigPath, buffer, sizeof(buffer));
+    return volume.write_file(path, buffer, sizeof(buffer));
 }
 
 }  // namespace rosette::storage

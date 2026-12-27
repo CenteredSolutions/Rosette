@@ -151,12 +151,6 @@ target_include_directories(rosette_storage PUBLIC
 target_include_directories(rosette_storage PRIVATE ${ROSETTE_BOARD_DIR})
 target_link_libraries(rosette_storage PUBLIC rosette_fs rosette_platform)
 
-if(NOT CMAKE_CROSSCOMPILING)
-    # DeviceConfig records on the host volume, including a stored version-1 record.
-    add_executable(device_config_test tests/storage/device_config_test.cpp)
-    target_link_libraries(device_config_test PRIVATE rosette_storage)
-endif()
-
 # ------------------------------------------------------------
 # rosette_agent — the micro-ROS agent backend's session pieces
 #

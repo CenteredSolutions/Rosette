@@ -25,6 +25,8 @@ version may change the public API.
   RAM; see [docs/mcu_memory_model.md](docs/mcu_memory_model.md#code-in-ram-rosette_ram_code).
 - `examples/led_files` links its image through `rosette_add_image_outputs()`, as
   the other examples do, so it gets the chip port's code placement.
+- `storage::load()` and `storage::store()` take the path of the `DeviceConfig` record,
+  `/device.cfg` by default, so a board can keep factory settings beside its own.
 
 ### Changed
 
@@ -34,6 +36,13 @@ version may change the public API.
   (formerly `rp2_wiznet`), and names the folder `boards/wiznet/`. There is no
   `boards/common/`: the RP2 `FreeRTOSConfig.h` is in `ports/chip/rp2/freertos/`.
 - A build that names no `CMAKE_BUILD_TYPE` is a Release build.
+
+### Fixed
+
+- `storage::load()` reads a `DeviceConfig` record written by newer or older firmware:
+  it takes the fields it knows and defaults the rest. It refused any record of another
+  length, so once a release adds a field, a board rolled back from it would lose its
+  stored settings, a static IP address among them.
 
 ## [0.2.0] - 2026-12-24
 

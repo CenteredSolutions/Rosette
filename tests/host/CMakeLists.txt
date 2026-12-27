@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# Host-side unit tests that need only a C++17 toolchain and the Rosette headers.
+# Host-side unit tests that need only a C and C++17 toolchain, the Rosette headers, and
+# LittleFS (a checkout named by LITTLEFS_PATH, or fetched).
 #
 #   cmake -S tests/host -B build/tests-host
 #   cmake --build build/tests-host -j
 #   ctest --test-dir build/tests-host --output-on-failure
 
 cmake_minimum_required(VERSION 3.16)
-project(rosette_host_tests CXX)
+project(rosette_host_tests C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +18,14 @@ enable_testing()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/rosette_sanitizers.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/rosette_warnings.cmake)
+
+# LittleFS, for the storage tests. Defined before the warnings apply: it is third-party code.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/littlefs.cmake)
+add_library(rosette_fs STATIC
+    ${ROSETTE_LITTLEFS_DIR}/lfs.c
+    ${ROSETTE_LITTLEFS_DIR}/lfs_util.c)
+target_include_directories(rosette_fs SYSTEM PUBLIC ${ROSETTE_LITTLEFS_DIR})
+
 rosette_warnings_for_directory()
 
 # Host tests run on the POSIX platform port (include/rosette/platform/platform.hpp):
@@ -183,6 +192,16 @@ target_compile_definitions(buf_pool_heap_block_test PRIVATE
     RTPS_HEAP_BLOCKS=1 RTPS_MAX_HEAP_BLOCK_SIZE=1048576u RTPS_HEAP_BLOCK_BUDGET=4194304u
     RTPS_FRAGMENT_REPAIR_WORDS=8)
 add_test(NAME buf_pool_heap_block_test COMMAND buf_pool_heap_block_test)
+
+# DeviceConfig records on a LittleFS volume held in a file in the build tree.
+add_executable(device_config_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../storage/device_config_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/storage/device_config.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/storage/volume.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ports/chip/host/host_flash_file.cpp)
+target_include_directories(device_config_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+target_link_libraries(device_config_test PRIVATE rosette_fs)
+add_test(NAME device_config_test COMMAND device_config_test)
 
 # SNTP: the NTPv4 wire format, and the client against a simulated server, path, and tick.
 add_host_test(sntp_wire_test)
