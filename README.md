@@ -40,11 +40,19 @@ on any other middleware.
 
 **Memory you can read in the linker map.** Every table and pool is sized at
 build time from a few application limits, and nothing is allocated per message.
-`rclc_chatter` takes about 100 KB of static RAM and 285 KB of flash
-([where it goes](docs/mcu_memory_model.md#where-the-ram-goes)).
+On an RP2350, `rclc_chatter` takes about 106 KB of static RAM and 188 KB of
+flash ([where it goes](docs/mcu_memory_model.md#where-the-ram-goes)).
 
-**Networking in silicon.** WIZnet W5100S, W5500, W6100, and W6300 chips run UDP
-in hardware over SPI and wake the firmware on their INT pin. Rosette brings the
+**Trade RAM for speed.** Running the receive hot path from RAM instead of flash
+is an option that costs about 17 KB more RAM and answers service calls 13 to 23
+percent faster on an RP2350. RP2350 boards turn it on by default, and RP2040
+boards leave it off;
+[`ROSETTE_RAM_CODE`](docs/mcu_memory_model.md#code-in-ram-rosette_ram_code)
+selects it.
+
+**Networking in silicon.** WIZnet W5100S, W6100, and W6300 chips run UDP in
+hardware over SPI and wake the firmware on their INT pin; the driver also
+supports the W5500, for a board of your own. Rosette brings the
 address up for you: DHCP with link-local fallback, lease renewal, recovery
 when the cable returns, and IPv6 link-local and SLAAC on the W6100 and W6300.
 
@@ -96,8 +104,10 @@ Select a board at configure time with `-DROSETTE_BOARD=<name>`.
 | `w6100-evb-pico2` | RP2350 | W6100 | SPI | ✔ | – |
 | `w6300-evb-pico2` | RP2350 | W6300 | QSPI, single lane | ✔ | – |
 
-Every board builds every firmware example and runs bare metal. Every board
-also builds `udp_echo` on FreeRTOS, with one settings line
+Every board builds every firmware example and runs bare metal; `led_files` on
+`rmw_rosette` needs `-DRMW_ROSETTE_MAX_SERVICES=5` for its five services.
+`udp_echo`, `rtps_chatter`, and `rclc_chatter` also build on FreeRTOS, with one
+settings line
 ([configuration](docs/configuration.md#freertos)); the FreeRTOS images have
 not been run on these boards. "Verified on
 hardware" names the examples run on the board against stock ROS 2, or for
@@ -195,11 +205,18 @@ starting your own firmware project.
 
 ### Known limitations
 
-- **Graph queries and QoS events.** On a host, topic, service, and node
-  listings such as `ros2 topic list` and `ros2 node list` work on a Rosette
-  node. The `*_by_node` queries, enclave listings, and `*_info_by_topic` return
-  `RMW_RET_UNSUPPORTED`, as every name listing does in firmware, and QoS events
-  are not offered. Stock tools on other nodes see Rosette nodes normally.
+- **Graph queries.** On a host, every graph query works, so `ros2 topic list`,
+  `ros2 topic info -v`, `ros2 node list`, and `ros2 node info` run on
+  `rmw_rosette`; a remote node's enclave is listed as empty. In firmware, name
+  listings, per-node queries, and per-topic endpoint queries return
+  `RMW_RET_UNSUPPORTED`; endpoint counts work. Stock tools on other nodes see
+  Rosette nodes normally.
+- **QoS events.** Deadline, liveliness, matched, and the other QoS events are
+  not offered.
+- **Discovery scope.** Discovery covers the subnet. On Jazzy, a node started
+  with `ROS_AUTOMATIC_DISCOVERY_RANGE` set to `LOCALHOST` or `OFF`, or with
+  `ROS_STATIC_PEERS`, fails to initialize rather than discover more widely than
+  it was asked to; on Humble, `ROS_LOCALHOST_ONLY` has no effect.
 - **Sample size.** A sample is at most `RMW_ROSETTE_MAX_SAMPLE_SIZE` bytes:
   1 MiB on a host, where samples above 65,532 bytes are stored on the heap, and
   4,096 in the firmware profile by default, with no heap use. A larger sample
@@ -211,9 +228,10 @@ starting your own firmware project.
   sockets. The FreeRTOS+TCP port compiles but no board links it, and there is
   no lwIP port ([PORTING.md](PORTING.md#port-status)).
 
-Each limitation is tracked against the upstream ROS 2 conformance suites in
-`rmw_rosette/test/conformance_known_failures_<distro>.txt`, and described in
-[`rmw_rosette/README.md`](rmw_rosette/README.md#known-gaps).
+[`rmw_rosette/README.md`](rmw_rosette/README.md#known-gaps) describes the
+`rmw_rosette` limitations, and
+`rmw_rosette/test/conformance_known_failures_<distro>.txt` lists the upstream
+ROS 2 conformance cases known to fail, with the reason for each.
 
 ## Documentation
 
@@ -221,6 +239,7 @@ Each limitation is tracked against the upstream ROS 2 conformance suites in
 | --- | --- |
 | [GETTING_STARTED.md](GETTING_STARTED.md) | installing, building, flashing, and writing a firmware |
 | [examples/README.md](examples/README.md) | what each example shows, per-board status, planned examples |
+| [docs/configuration.md](docs/configuration.md) | `rosette_config.cmake` and every setting: board, OS, pins, limits |
 | [docs/network_configuration.md](docs/network_configuration.md) | addresses, ROS domain, ports and multicast, datagram size, checking the network |
 | [docs/architecture.md](docs/architecture.md) | layers, runtime model, life of a sample, source map |
 | [docs/mcu_memory_model.md](docs/mcu_memory_model.md) | how objects are held, measured costs, the capacity knobs |
@@ -248,7 +267,7 @@ Each limitation is tracked against the upstream ROS 2 conformance suites in
 | `boards/` | board definitions by vendor; `boards/wiznet/` also holds what every board with a WIZnet chip shares |
 | `cmake/` | board selection, port lookup, RTPS and firmware build modules, dependency fetchers |
 | `examples/` | firmware and host examples, current and planned: [examples/README.md](examples/README.md) |
-| `tests/` | `spec` (conformance), `loopback`, `host`, `platform`, `ros2` (interop) |
+| `tests/` | `spec` (conformance), `ros2` (interop), `formal` (TLA+ models), `loopback`, and suites per subsystem |
 | `tools/` | `pico_uf2_flash.py` (flash a board, follow its console), `udp_echo_probe.py` (ping and echo every board address) |
 
 </details>
