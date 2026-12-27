@@ -11,12 +11,47 @@
  * static IP, namespace, client key) without recompiling or reflashing the
  * application image.
  *
- * The on-flash form is a small header `{magic, version, payload_size, crc32}`
- * followed by the payload. `load()` returns compiled defaults when the file is
- * missing, the header does not match, or the CRC fails, so the board always
- * boots with a usable configuration. `store()` writes the record atomically
- * through `Volume`. Version 2 appends `ntp_server`; `load()` still accepts a
- * version-1 record and leaves `ntp_server` unset.
+ * The file is a 12-byte header followed by a byte-for-byte copy of `DeviceConfig`.
+ * Bytes run left to right in file order; integers are little-endian:
+ *
+ * @verbatim
+ *   0                   1                   2                   3
+ *   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                  magic = 0x52434647 ("RCFG")                  |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |            version            |          payload_size         |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                     crc32 (of the payload)                    |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                                                               |
+ *  ~               DeviceConfig (payload_size bytes)               ~
+ *  |                                                               |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ * @endverbatim
+ *
+ * The layout is append-only, so firmware older or newer than the record can
+ * read it, which an update followed by a rollback needs. `payload_size` says
+ * how much the writer knew:
+ *
+ * | Payload                                    | `out` after `load()`                 | Returns |
+ * | ------------------------------------------ | ------------------------------------ | ------- |
+ * | shorter than `DeviceConfig`                | stored fields, defaults for the rest | `true`  |
+ * | the same size                              | every field                          | `true`  |
+ * | longer, up to `kMaxDeviceConfigPayload`    | the fields this build knows          | `true`  |
+ * | missing, damaged, or of an unknown version | defaults                             | `false` |
+ *
+ * To add a field:
+ * - Append it after `reserved`. Never move, resize, or reuse a field.
+ * - Give it a default that means "as before the field existed": every record
+ *   already stored loads with that default.
+ * - Leave no padding at the end of the struct (checked at compile time), since
+ *   stored padding bytes are indeterminate and a later field would read them.
+ * - Keep the version. It names the layout, and changes only for one that
+ *   existing firmware must refuse.
+ *
+ * `store()` writes the fields its own build knows, so storing from older
+ * firmware drops the newer ones.
  *
  * The firmware hands `ntp_server` to the network, where SNTP uses it:
  *
@@ -35,6 +70,7 @@
 
 #include "rosette/storage/volume.hpp"
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace rosette::storage {
@@ -49,6 +85,9 @@ enum class NetMode : uint8_t {
 
 /// Path of the device configuration record on the storage volume.
 inline constexpr char kDeviceConfigPath[] = "/device.cfg";
+
+/// Largest stored payload `load()` accepts, in bytes; `DeviceConfig` never outgrows it.
+inline constexpr size_t kMaxDeviceConfigPayload = 512u;
 
 /**
  * @brief Boot-time device configuration.
@@ -70,28 +109,53 @@ struct DeviceConfig {
     uint16_t domain_id = 0u;
     char node_namespace[32] = {};
 
-    /// NTP server IPv4 address for `NetworkConfig::time.server`; all zero for none (record v2).
+    /// NTP server IPv4 address for `NetworkConfig::time.server`; all zero for none.
     uint8_t ntp_server[4] = {0, 0, 0, 0};
+
+    /// Fills the struct to its alignment. Stored records hold any value here: never give it a use.
+    uint8_t reserved[2] = {0, 0};
 };
 
 /**
  * @brief Loads the stored device configuration, or defaults.
  *
+ * Call once at boot, before bring-up. Pass @p path to read a record other than
+ * the board's own, such as factory settings kept beside it. The values are
+ * what the writer stored, not checked for sense: a record from newer firmware
+ * can hold a `NetMode` this build does not name. Needs about 600 bytes of stack.
+ *
  * @param[in] volume Mounted storage volume.
- * @param[out] out Populated from the stored record on success, left at its
- * constructed defaults otherwise.
- * @return `true` when a valid stored record was applied; `false` when defaults
- * were used (missing file, header mismatch, or CRC failure).
+ * @param[out] out The stored fields on success, with defaults for any the
+ * record does not hold; all defaults otherwise.
+ * @param[in] path Absolute path of the record, at most `kMaxPath` characters.
+ * @return `true` when a valid stored record was applied; `false` when @p out
+ * holds only defaults (no file, not a record, an unknown version, a payload
+ * over `kMaxDeviceConfigPayload`, or a CRC failure).
+ *
+ * Example:
+ * @code{.cpp}
+ * rosette::storage::Volume volume;
+ * rosette::storage::DeviceConfig config;
+ * if (!rosette::storage::load(volume, config)
+ *     && !rosette::storage::load(volume, config, "/factory.cfg")) {
+ *     std::printf("no stored configuration; using defaults\n");
+ * }
+ * @endcode
+ * Full program: examples/storage_demo/main.cpp
  */
-bool load(Volume& volume, DeviceConfig& out) noexcept;
+bool load(Volume& volume, DeviceConfig& out, const char* path = kDeviceConfigPath) noexcept;
 
 /**
- * @brief Stores the device configuration atomically.
+ * @brief Stores the device configuration atomically, replacing any record at @p path.
  *
  * @param[in] volume Mounted storage volume.
  * @param[in] config Configuration to persist.
- * @return `true` when the record was written and is durable.
+ * @param[in] path Absolute path of the record, at most `kMaxPath` characters.
+ * Its directory must exist (`Volume::make_dir()`).
+ * @return `true` when the record was written and is durable; on `false` the
+ * record that was at @p path is intact.
  */
-bool store(Volume& volume, const DeviceConfig& config) noexcept;
+bool store(Volume& volume, const DeviceConfig& config,
+           const char* path = kDeviceConfigPath) noexcept;
 
 }  // namespace rosette::storage
