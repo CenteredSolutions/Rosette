@@ -21,6 +21,7 @@
 #include "rosette/platform/littlefs_platform.hpp"
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -69,9 +70,13 @@ int open_backing(uint32_t& out_size) noexcept
     if (fd < 0) {
         return -1;
     }
-    if (::lseek(fd, 0, SEEK_END) < static_cast<off_t>(out_size)) {
-        (void)::ftruncate(fd, static_cast<off_t>(out_size));
+
+    if (::lseek(fd, 0, SEEK_END) < static_cast<off_t>(out_size)
+        && ::ftruncate(fd, static_cast<off_t>(out_size)) != 0) {
+        (void)::close(fd);
+        return -1;
     }
+
     return fd;
 }
 
@@ -129,8 +134,13 @@ extern "C" void rosette_platform_flash_erase(uint32_t addr, uint32_t size)
     static uint8_t ones[kBlockSize];
     std::memset(ones, 0xFF, sizeof(ones));
     for (uint32_t done = 0u; done < size; done += kBlockSize) {
-        (void)::pwrite(fd, ones, kBlockSize, static_cast<off_t>(addr + done));
+        if (::pwrite(fd, ones, kBlockSize, static_cast<off_t>(addr + done))
+            != static_cast<ssize_t>(kBlockSize)) {
+            std::perror("host flash erase");
+            break;
+        }
     }
+
     (void)::close(fd);
 }
 
@@ -141,7 +151,11 @@ extern "C" void rosette_platform_flash_write(uint32_t addr, const void* data, ui
     if (fd < 0) {
         return;
     }
-    (void)::pwrite(fd, data, size, static_cast<off_t>(addr));
+
+    if (::pwrite(fd, data, size, static_cast<off_t>(addr)) != static_cast<ssize_t>(size)) {
+        std::perror("host flash write");
+    }
+
     (void)::close(fd);
 }
 
