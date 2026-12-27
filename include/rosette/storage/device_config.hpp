@@ -11,15 +11,23 @@
  * static IP, namespace, client key) without recompiling or reflashing the
  * application image.
  *
- * The file is a header followed by a byte-for-byte copy of `DeviceConfig`,
- * little-endian:
+ * The file is a 12-byte header followed by a byte-for-byte copy of `DeviceConfig`.
+ * Bytes run left to right in file order; integers are little-endian:
  *
  * @verbatim
- *   0        4         6              8        12                 12 + payload_size
- *   +--------+---------+--------------+--------+-- - - - - - - ---+
- *   | magic  | version | payload_size | crc32  | DeviceConfig ... |
- *   | "RCFG" |  u16    |  u16         |  u32   |                  |
- *   +--------+---------+--------------+--------+-- - - - - - - ---+
+ *   0                   1                   2                   3
+ *   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                  magic = 0x52434647 ("RCFG")                  |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |            version            |          payload_size         |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                     crc32 (of the payload)                    |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+ *  |                                                               |
+ *  ~               DeviceConfig (payload_size bytes)               ~
+ *  |                                                               |
+ *  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
  * @endverbatim
  *
  * The layout is append-only, so firmware older or newer than the record can
