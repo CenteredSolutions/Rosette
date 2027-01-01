@@ -35,6 +35,15 @@ version may change the public API.
   `boards/common/`: the RP2 `FreeRTOSConfig.h` is in `ports/chip/rp2/freertos/`.
 - A build that names no `CMAKE_BUILD_TYPE` is a Release build.
 
+### Fixed
+
+- Submessages that follow a zero-length INFO_TS or PAD are received. The parser
+  took the zero length to mean "the rest of the message", so a DATA sent behind
+  an INFO_TS with the invalidate flag was dropped without an error.
+- A HEARTBEAT or GAP with an out-of-range sequence number is rejected, along with
+  the rest of its message, as DDSI-RTPS requires. Such a HEARTBEAT could mark
+  every outstanding change from its writer as lost.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
