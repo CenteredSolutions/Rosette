@@ -70,7 +70,7 @@ cmake --build tests/spec/build --target participant_spec_report
 
 Each fuzz target has one harness, `fuzz/fuzz_<name>.cpp`, defining
 `LLVMFuzzerTestOneInput`, for `message_parser`, `fragment_assembler`, `spdp`,
-`sedp`, and `endpoint_match`. With `-DROSETTE_SPEC_ENABLE_FUZZ=ON`, any
+`sedp`, `endpoint_match`, and `stateful_endpoints`. With `-DROSETTE_SPEC_ENABLE_FUZZ=ON`, any
 compiler builds `<name>_fuzz_replay`, which runs the harness over every file of
 a corpus directory, and the seed corpus (`fuzz/<name>_corpus_vectors.json`) is
 generated at configure time and replayed by ctest (`<name>_fuzz_replay`).
@@ -88,9 +88,16 @@ Explore beyond the seeds with libFuzzer (Clang):
 cmake -S tests/spec -B build/tests-spec-fuzz -DROSETTE_SPEC_ENABLE_FUZZ=ON \
   -DCMAKE_CXX_COMPILER=clang++
 cmake --build build/tests-spec-fuzz -j
-ASAN_OPTIONS=detect_leaks=0 build/tests-spec-fuzz/sedp_fuzz \
-  -max_total_time=300 build/tests-spec-fuzz/fuzz/corpus/sedp
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/tests-spec-fuzz/sedp_fuzz \
+  -max_total_time=300 -dict=tests/spec/fuzz/rtps.dict build/tests-spec-fuzz/fuzz/corpus/sedp
 ```
+
+`fuzz/rtps.dict` holds the RTPS tokens (submessage headers, parameter ids, entity
+ids) the mutator inserts. `tools/fuzz/run_fuzz_campaign.sh` runs every target with it.
+
+The `message_parser` harness fills every `ParseOps` slot, and its callbacks abort
+when a dispatched submessage breaks what the endpoints rely on: a payload view
+outside the datagram, a number set out of range, or an invalid HEARTBEAT or GAP.
 
 `-DROSETTE_SANITIZE=ON` builds any suite with AddressSanitizer and
 UndefinedBehaviorSanitizer (`ROSETTE_SANITIZE_THREAD=ON` for ThreadSanitizer);

@@ -752,6 +752,9 @@ endif()
 option(ROSETTE_SPEC_ENABLE_FUZZ "Build fuzz targets (corpus replay always; libFuzzer with Clang) for the parser, fragment assembler, SPDP, SEDP, endpoint matching, and the stateful reader and writer" OFF)
 
 if (ROSETTE_SPEC_ENABLE_FUZZ)
+    # tools/fuzz/run_fuzz_campaign.sh gives a build's fuzz/*.dict to each of its targets.
+    configure_file(fuzz/rtps.dict ${CMAKE_CURRENT_BINARY_DIR}/fuzz/rtps.dict COPYONLY)
+
     # Each fuzz target has one harness, fuzz/fuzz_<name>.cpp, defining
     # LLVMFuzzerTestOneInput. <name>_fuzz_replay links that harness with
     # fuzz/replay_driver.cpp, which feeds it every file of a corpus directory,

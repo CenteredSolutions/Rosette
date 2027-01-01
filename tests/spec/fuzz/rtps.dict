@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Centered Solutions, LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# libFuzzer dictionary: RTPS tokens for the mutator to insert and overwrite.
+# tools/fuzz/run_fuzz_campaign.sh gives it to every target in this directory.
+# The mutator does not know that octetsToNextHeader describes the body after it,
+# so a fixed-size submessage's header is one token with its length filled in.
+
+# RTPS header through the version (DDSI-RTPS 2.5 9.4.2)
+header_2_5="RTPS\x02\x05"
+
+# Little-endian submessage headers: kind, flags, octetsToNextHeader (9.4.5)
+pad="\x01\x01\x00\x00"
+acknack_empty="\x06\x03\x18\x00"
+acknack_one_word="\x06\x01\x1c\x00"
+heartbeat="\x07\x01\x1c\x00"
+heartbeat_final="\x07\x03\x1c\x00"
+gap_empty="\x08\x01\x1c\x00"
+gap_one_word="\x08\x01\x20\x00"
+info_ts="\x09\x01\x08\x00"
+info_ts_invalidate="\x09\x03\x00\x00"
+info_dst="\x0e\x01\x0c\x00"
+nack_frag_one_word="\x12\x01\x20\x00"
+heartbeat_frag="\x13\x01\x18\x00"
+
+# A length of 0 runs to the end of the message, so these fit any body.
+data_to_end="\x15\x05\x00\x00"
+data_qos_to_end="\x15\x07\x00\x00"
+data_key_qos_to_end="\x15\x0b\x00\x00"
+data_frag_to_end="\x16\x01\x00\x00"
+data_frag_qos_to_end="\x16\x03\x00\x00"
+
+# Big-endian submessage headers
+acknack_empty_be="\x06\x02\x00\x18"
+heartbeat_be="\x07\x00\x00\x1c"
+gap_empty_be="\x08\x00\x00\x1c"
+data_to_end_be="\x15\x04\x00\x00"
+data_frag_to_end_be="\x16\x00\x00\x00"
+
+# extraFlags and octetsToInlineQos for DATA and DATA_FRAG
+data_qos_offset="\x00\x00\x10\x00"
+data_frag_qos_offset="\x00\x00\x1c\x00"
+
+# Inline QoS parameters: id and length (9.6.3)
+pid_sentinel="\x01\x00\x00\x00"
+pid_key_hash="\x70\x00\x10\x00"
+pid_status_info="\x71\x00\x04\x00"
+pid_related_sample_identity="\x83\x00\x18\x00"
+pid_related_sample_identity_eprosima="\x0f\x80\x18\x00"
+
+# Discovery parameters: id and length, or id alone where the length varies (9.6.2)
+pl_cdr_le="\x00\x03\x00\x00"
+pl_cdr_be="\x00\x02\x00\x00"
+pid_lease_duration="\x02\x00\x08\x00"
+pid_topic_name="\x05\x00"
+pid_type_name="\x07\x00"
+pid_protocol_version="\x15\x00\x04\x00"
+pid_vendor_id="\x16\x00\x04\x00"
+pid_reliability="\x1a\x00\x0c\x00"
+pid_durability="\x1d\x00\x04\x00"
+pid_user_data="\x2c\x00"
+pid_unicast_locator="\x2f\x00\x18\x00"
+pid_default_unicast_locator="\x31\x00\x18\x00"
+pid_metatraffic_unicast_locator="\x32\x00\x18\x00"
+pid_metatraffic_multicast_locator="\x33\x00\x18\x00"
+pid_default_multicast_locator="\x48\x00\x18\x00"
+pid_participant_guid="\x50\x00\x10\x00"
+pid_builtin_endpoint_set="\x58\x00\x04\x00"
+pid_endpoint_guid="\x5a\x00\x10\x00"
+
+# Built-in entity ids (9.3.1.3)
+entity_participant="\x00\x00\x01\xc1"
+entity_spdp_writer="\x00\x01\x00\xc2"
+entity_spdp_reader="\x00\x01\x00\xc7"
+entity_sedp_pub_writer="\x00\x00\x03\xc2"
+entity_sedp_pub_reader="\x00\x00\x03\xc7"
+entity_sedp_sub_writer="\x00\x00\x04\xc2"
+entity_sedp_sub_reader="\x00\x00\x04\xc7"
+
+# Sequence-number extremes, high word first (9.4.2.6)
+sn_one="\x00\x00\x00\x00\x01\x00\x00\x00"
+sn_max="\xff\xff\xff\x7f\xff\xff\xff\xff"
+sn_unknown="\xff\xff\xff\xff\x00\x00\x00\x00"
