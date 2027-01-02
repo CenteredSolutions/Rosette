@@ -99,7 +99,9 @@ static void board_init_spi(void) {
 
 void board_init(void) {
     CLOCK_EnableClock(kCLOCK_Iomuxc);
+#if ROSETTE_IMXRT_USB_CONSOLE
     (void)rosette_imxrt_usb_console_init();
+#endif
     board_init_console();
     printf("[board] MicroMod Teensy, reset cause SRC_SRSR=0x%08lx\n", (unsigned long)SRC->SRSR);
 

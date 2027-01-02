@@ -166,10 +166,12 @@ bool attach_falling_edge(uint32_t pin, GpioInterruptHandler handler, void* conte
     const uint32_t bit = rosette_imxrt_gpio_bit(pin);
     for (FallingEdgeSlot& slot : g_falling_edge) {
         if (slot.handler != nullptr && slot.pin == pin) {
-            GPIO_PortDisableInterrupts(port, 1u << bit);
+            // Masking this pin alone is not enough: another pin's interrupt on
+            // the port dispatches every latched flag, this pin's included.
+            const uint32_t state = chip::critical_enter();
             slot.context = context;
             slot.handler = handler;
-            GPIO_PortEnableInterrupts(port, 1u << bit);
+            chip::critical_exit(state);
             return true;
         }
     }
@@ -356,8 +358,10 @@ extern "C" __attribute__((constructor(101))) void rosette_imxrt_start_chip(void)
     }
 
     NVIC_ClearPendingIRQ(PIT_IRQn);
-    PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, UINT32_MAX);
-    PIT_SetTimerPeriod(PIT, kPIT_Chnl_1, UINT32_MAX);
+    // PIT_SetTimerPeriod() stores its count less one, so it cannot load the
+    // all ones monotonic_us() counts down from.
+    PIT->CHANNEL[kPIT_Chnl_0].LDVAL = UINT32_MAX;
+    PIT->CHANNEL[kPIT_Chnl_1].LDVAL = UINT32_MAX;
     PIT_SetTimerChainMode(PIT, kPIT_Chnl_1, true);
     PIT_StartTimer(PIT, kPIT_Chnl_1);
     PIT_StartTimer(PIT, kPIT_Chnl_0);

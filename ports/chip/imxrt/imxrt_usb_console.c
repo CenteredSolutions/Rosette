@@ -119,8 +119,10 @@ void rosette_imxrt_usb_console_write(const char* data, size_t length) {
 
     uint64_t last_progress_us = rosette_imxrt_monotonic_us();
     while (length > 0u) {
+        // TinyUSB narrows the length to 16 bits; 65536 would write nothing.
+        const uint32_t chunk = length < UINT16_MAX ? (uint32_t)length : UINT16_MAX;
         NVIC_DisableIRQ(USB_OTG1_IRQn);
-        const uint32_t written = tud_cdc_write(data, (uint32_t)length);
+        const uint32_t written = tud_cdc_write(data, chunk);
         (void)tud_cdc_write_flush();
         NVIC_EnableIRQ(USB_OTG1_IRQn);
 

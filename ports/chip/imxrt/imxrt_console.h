@@ -66,7 +66,9 @@ bool rosette_imxrt_console_init(LPUART_Type* uart, uint32_t baud, uint32_t sourc
  * @code{.c}
  * void board_init(void) {
  *     CLOCK_EnableClock(kCLOCK_Iomuxc);
+ * #if ROSETTE_IMXRT_USB_CONSOLE
  *     (void)rosette_imxrt_usb_console_init();
+ * #endif
  *     printf("[board] up\n");  // reaches the terminal when it opens the port
  * }
  * @endcode
